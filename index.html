@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Elevation path</title>
+<meta name="theme-color" content="#0b63c5">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b63c5'/%3E%3Cpath d='M8 48 26 22l10 14 8-10 12 22z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+:root{color-scheme:light;--ink:#16242b;--soft:#5a6a72;--line:#d5dde0;--edge:#8d9ba2;--accent:#0b63c5}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;height:100dvh;display:grid;grid-template-rows:minmax(318px,1fr) auto;color:var(--ink);background:#fff;font:16px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+h1{font-size:19px;line-height:1.2;margin:0 0 10px}
+input,button,select{border:1px solid var(--edge);border-radius:7px;background:#fff;color:inherit;font:inherit}
+input{flex:1;height:40px;padding:0 10px}
+button{height:40px;padding:0 12px;font-size:15px;cursor:pointer}
+button:hover{background:#eef3f5}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+.off{display:none!important}
+
+/* Map */
+#stage{position:relative}
+#map{position:absolute;inset:0;z-index:0}
+.leaflet-tile-pane{filter:saturate(.75) opacity(.82)}
+.leaflet-control-attribution{font-size:11px}
+.mk{background:none;border:0}
+.mk b{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--ink);color:#fff;border:3px solid #fff;box-shadow:0 1px 5px #0008;font:600 14px system-ui}
+
+/* Search card */
+#card{position:absolute;z-index:2;top:12px;left:12px;width:min(340px,calc(100% - 24px));background:#fff;border-radius:10px;padding:14px;box-shadow:0 2px 14px #16242b40}
+#sum,#grab,#done{display:none}
+form{position:relative;display:flex;gap:6px;margin-bottom:8px;align-items:center}
+.pin{flex:none;width:26px;height:26px;border-radius:50%;background:var(--ink);color:#fff;font-weight:600;font-size:14px;display:grid;place-items:center;cursor:pointer}
+.pin.on{background:var(--accent);box-shadow:0 0 0 3px #0b63c540}
+#me{padding:0;width:40px;flex:none;display:grid;place-items:center;color:var(--accent)}
+#hints{position:absolute;z-index:5;top:calc(100% + 4px);left:32px;right:0;margin:0;padding:4px 0;list-style:none;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px #16242b40}
+#hints li{padding:7px 12px;min-height:44px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;line-height:1.25;font-size:15px;cursor:pointer}
+#hints li:hover,#hints [aria-selected=true]{background:#e6f0fb}
+#hints bdi,#hints small{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hints small{font-size:13px;color:var(--soft)}
+fieldset{border:0;margin:0 0 8px;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+fieldset label{position:relative;text-align:center;font-size:14px}
+fieldset input{position:absolute;opacity:0;margin:0;padding:0;min-height:0;inset:0;width:100%;height:100%;cursor:pointer}
+fieldset span{display:block;padding:8px 2px;border-radius:7px;background:#e9eff1}
+fieldset input:checked+span{background:var(--accent);color:#fff}
+fieldset input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+#when{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:14px}
+#when input{height:38px;font-size:15px}
+.acts{display:flex;gap:6px}
+.acts button{flex:1;padding:0 4px;font-size:14px}
+
+/* Results */
+#panel{padding:12px 16px 10px;border-top:1px solid var(--line);max-height:min(58dvh,calc(100dvh - 318px));overflow-y:auto}
+#status{margin:0 0 6px;font-size:15px;min-height:22px}
+#status.bad{color:#a11b0c;font-weight:600}
+#split.two{display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);gap:20px}
+#opts h2{font-size:15px;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+#sort{height:34px;font-size:14px;font-weight:400;padding:0 6px}
+#list{display:grid;gap:6px;max-height:288px;overflow-y:auto;padding:3px}
+.opt{height:auto;width:100%;padding:8px 10px;display:grid;grid-template-columns:68px minmax(0,1fr) auto;gap:2px 10px;text-align:start;align-items:center;font-size:14px;line-height:1.35}
+.opt[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent);background:#eef5fd}
+.opt .up{grid-row:1/4;font-size:20px;font-weight:600;line-height:1.1}
+.opt small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
+.opt .ln{font-weight:600;font-size:15px}
+.opt .tm{text-align:end;font-weight:600}
+.opt .sub{color:var(--soft);font-size:13px}
+.opt .via{grid-column:2/4;font-size:13px;grid-row:3}
+.opt .dep{text-align:end;color:var(--soft);font-size:13px}
+#trip{margin:0 0 6px;font-size:14px}
+dl{display:flex;flex-wrap:wrap;gap:4px 28px;margin:0 0 4px}
+dl div{display:flex;flex-direction:column-reverse}
+dt{font-size:13px;color:var(--soft)}
+dd{margin:0;font-size:21px;font-weight:600;line-height:1.2}
+#chart{display:block;width:100%;height:190px;touch-action:pan-y;cursor:crosshair}
+#chart text{font-size:13px;fill:var(--soft)}
+#chart .ride,#chart .tip{font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:4px}
+#chart .ride{fill:var(--accent)}
+#chart .tip{fill:var(--ink);stroke-width:5px}
+#key{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:13px;color:var(--soft)}
+#key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+#src{margin:4px 0 0;font-size:13px;color:var(--soft)}
+#src:empty{display:none}
+#credits{grid-column:1/-1;margin:6px 0 0;font-size:12px;color:var(--soft)}
+#credits a{color:inherit}
+@media(max-width:860px){
+  #split.two{grid-template-columns:minmax(0,1fr)}
+  #list{max-height:none}
+}
+
+/* Phones: full-screen map, search folded into one bar, options as cards to swipe */
+@media(max-width:700px),(max-height:480px){
+  html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+  h1,.wide,.leaflet-control-zoom,.leaflet-control-scale{display:none}
+  .leaflet-control-attribution{font-size:10px}
+  #card{padding:10px;border-radius:14px}
+  form,#when{margin-bottom:6px}
+  input,form button,.acts button,#sort{min-height:44px}
+  #when label{flex:none}
+  #when input{font-size:16px;appearance:none}
+  fieldset input{min-height:0}
+  fieldset span{padding:11px 0;font-size:14px}
+  #done{display:block;background:var(--accent);border-color:var(--accent);color:#fff}
+  #card.mini{padding:0}
+  #card.mini>*{display:none}
+  #card.mini>#sum{display:flex;align-items:center;gap:10px;width:100%;height:56px;border:0;border-radius:14px;padding:0 14px;text-align:start;line-height:1.25}
+  #sum div{flex:1}
+  #sum b,#sum small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+  #sum small{font-size:13px;color:var(--soft)}
+  #sum i{font-style:normal;color:var(--accent);font-weight:600}
+  #panel{padding:0;overflow:hidden;display:flex;flex-direction:column;max-height:none}
+  #status{flex:none;font-size:14px;margin:0;padding:0 14px 8px;min-height:0}
+  #split{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-bottom:16px}
+  #split.two{display:block}
+  #opts{display:flex;flex-direction:column}
+  #opts h2{order:2;margin:10px 14px 2px;font-size:14px}
+  #list{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-padding:0 14px;padding:3px 14px 4px;scrollbar-width:none}
+  .opt{flex:0 0 calc(100% - 44px);scroll-snap-align:center;border-radius:12px;padding:10px 12px;grid-template-columns:60px minmax(0,1fr) auto;gap:2px 8px;align-content:start}
+  .opt:only-child{flex-basis:100%}
+  .opt .up{grid-row:1/5;align-self:start;font-size:22px}
+  .opt .sub{grid-column:2/4;grid-row:2}
+  .opt .dep{grid-column:2/4;grid-row:4;text-align:start}
+  #result{padding:8px 14px 0}
+  #credits{padding:10px 14px 14px;margin:0}
+  dl{gap:6px 18px}
+  dd{font-size:18px}
+  #chart{height:160px}
+}
+/* Upright phone: the results are a sheet to pull up */
+@media(max-width:700px) and (min-height:481px){
+  body{display:block}
+  #stage{position:fixed;inset:0 0 calc(var(--low,190px) - 14px) 0}
+  #card{top:max(8px,env(safe-area-inset-top));left:8px;width:calc(100% - 16px)}
+  .leaflet-top.leaflet-right{margin-top:66px}
+  .leaflet-bottom{margin-bottom:14px}
+  #panel{position:fixed;inset:auto 0 0;height:var(--h,190px);z-index:3;background:#fff;border:0;border-radius:16px 16px 0 0;box-shadow:0 -2px 16px #16242b40;transition:height .22s ease-out}
+  #panel.drag{transition:none}
+  #panel.low,#panel.low *{touch-action:pan-x}
+  #panel.low #chart{touch-action:none}
+  #panel.low #split{overflow:hidden}
+  #panel.shut:not(.drag)>:not(#grab){visibility:hidden}
+  #grab{display:block;flex:none;width:100%;height:24px;padding:0;border:0;background:none;touch-action:none}
+  #grab:before{content:"";display:block;width:44px;height:5px;border-radius:3px;background:#a9b5ba;margin:auto}
+  #status{touch-action:none}
+  #list{touch-action:pan-x}
+}
+/* Phone on its side: results left, map right */
+@media(max-height:480px){
+  body{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,46%) minmax(0,1fr)}
+  #stage{display:contents}
+  #map{position:relative;grid-area:1/2/3/3}
+  #card{position:static;grid-area:1/1;width:auto;border-radius:0;box-shadow:none;max-height:100vh;overflow-y:auto}
+  #panel{grid-area:2/1;padding-top:8px}
+}
+@media(prefers-reduced-motion:reduce){#panel{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="map" aria-label="Map. Click to set the start and end points."></div>
+  <section id="card">
+    <h1>Elevation path</h1>
+    <button id="sum" type="button"><div><b></b><small></small></div><i>Edit</i></button>
+    <form id="fa"><label class="pin" for="qa">A</label><input id="qa" placeholder="Start" autocomplete="off" role="combobox" aria-label="Start" aria-autocomplete="list" aria-expanded="false" aria-controls="hints" enterkeyhint="search"><button id="me" type="button" aria-label="Use my location" title="Use my location"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="5"/><path d="M10 1v4M10 15v4M1 10h4M15 10h4"/></svg></button><button>Find</button></form>
+    <form id="fb"><label class="pin" for="qb">B</label><input id="qb" placeholder="Where to?" autocomplete="off" role="combobox" aria-label="Destination" aria-autocomplete="list" aria-expanded="false" aria-controls="hints" enterkeyhint="search"><button>Find</button></form>
+    <fieldset aria-label="Path type">
+      <label><input type="radio" name="mode" value="transit" checked><span>Bus</span></label>
+      <label><input type="radio" name="mode" value="foot"><span>Walk</span></label>
+      <label><input type="radio" name="mode" value="bike"><span>Bike</span></label>
+      <label><input type="radio" name="mode" value="car"><span>Drive</span></label>
+      <label><input type="radio" name="mode" value="line"><span>Straight</span></label>
+    </fieldset>
+    <div id="when"><label for="time">Leave after</label><input id="time" type="datetime-local"></div>
+    <div class="acts"><button id="swap">Swap</button><button id="clear">Clear</button><button id="gpx" disabled><span class="wide">Save </span>GPX</button><button id="done">Done</button></div>
+  </section>
+</div>
+<section id="panel" class="low">
+  <button id="grab" type="button" aria-label="Show more or less" aria-expanded="false"></button>
+  <p id="status" role="status">Tap the map to set point A.</p>
+  <div id="split">
+  <div id="opts" class="off">
+    <h2>Options <select id="sort" aria-label="Sort options"><option value="up">Least climbing first</option><option value="end">Earliest arrival first</option><option value="walk">Least walking first</option></select></h2>
+    <div id="list"></div>
+  </div>
+  <div id="result" class="off">
+    <p id="trip" class="off"></p>
+    <dl id="stats"></dl>
+    <svg id="chart" tabindex="0" role="img" aria-label="Elevation profile"></svg>
+    <div id="key"></div>
+    <p id="src"></p>
+  </div>
+  <p id="credits">Timetables: <a href="https://transitous.org/sources/">Transitous</a>. Elevation: Survey of Israel via <a href="https://omap.org.il/help#dem">omap.org.il</a>, <a href="https://mapterhorn.com/attribution">© Mapterhorn</a>, <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>. Routes: <a href="https://routing.openstreetmap.de/about.html">FOSSGIS</a>. Search: <a href="https://photon.komoot.io">Photon</a>, Nominatim. Data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.<span id="code"></span></p>
+  </div>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+'use strict';
+
+// ---------- Settings ----------
+const BUS_OPTIONS = 3;      // bus options to show, next to walking all the way
+const WALK_COST = 50;       // when choosing stops, this many extra metres of walking are worth 1 m less climbing
+const MAX_WAIT = 60;        // minutes: ignore extra buses you would leave for later than this
+const STOP_RADIUS = 1000;   // metres around A and B in which every stop is considered
+const MAX_STOPS = 25;       // stops on each side whose walk is measured exactly
+const MAX_SAMPLES = 1000;   // points along a path
+const MIN_STEP = 5;         // metres between points, at the finest
+const MAX_TILES = 40;       // terrain images to download per path
+const HINTS = 5;            // places to suggest while typing
+
+// How to treat heights, by the detail of the data, in metres. smooth: evens out noise, each side.
+// slope: half the length a slope is measured over. climb: smaller wiggles are not counted as climbing.
+const FINE = { smooth: 15, slope: 20, climb: 1 };
+const MEDIUM = { smooth: 25, slope: 30, climb: 2 };
+const COARSE = { smooth: 45, slope: 50, climb: 2 };
+
+const SLOPES = [
+  { below: 3, label: 'Under 3%', color: '#f3c385' },
+  { below: 6, label: '3–6%', color: '#e8924a' },
+  { below: 10, label: '6–10%', color: '#cf5427' },
+  { below: Infinity, label: 'Over 10%', color: '#7f2412' }
+];
+const INK = '#16242b', ACCENT = '#0b63c5', GRID = '#d5dde0';
+
+// Terrain images that store height in their pixel colours. Data of zoom 14 and up is detailed,
+// 13 has a grid of about 10 to 20 m, and 12 of 30 m.
+const ISRAEL = {            // from the Survey of Israel's 5 m contour lines; blue = 1 marks "no data"
+  size: 512, zoom: 13, nodata: true, url: tile => `https://omap.org.il/dem/v3/${tile}.webp`
+};
+const WORLD = {             // Mapterhorn: national surveys, and 30 m satellite data elsewhere
+  size: 512, zoom: 16, url: tile => `https://tiles.mapterhorn.com/${tile}.webp`
+};
+const BACKUP = {            // older data, about 30 m in many places
+  size: 256, zoom: 14, coarse: true, url: tile => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${tile}.png`
+};
+
+const ROUTER = 'https://routing.openstreetmap.de';      // allows one request per second
+const TRANSIT = 'https://api.transitous.org/api/v5';    // non-commercial, open source, about 720 requests a day
+const SUGGEST = 'https://photon.komoot.io/api/?limit=8&zoom=12';              // allows search while typing, within reason
+const SEARCH = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=';   // for full addresses only
+
+// ---------- Helpers ----------
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const sum = list => list.reduce((a, b) => a + b, 0);
+const minBy = (list, value) => list.reduce((x, y) => value(y) < value(x) ? y : x);
+const latLng = p => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+const lngLat = p => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`;
+const isolate = text => `\u2068${text}\u2069`;          // keeps Hebrew names in place inside English text
+
+const height = m => (Math.round(m) || 0).toString().replace('-', '−') + ' m';
+const distance = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 1e5 ? 1 : 0) + ' km';
+const duration = s => s < 3600 ? Math.round(s / 60) + ' min' : `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min`;
+const clock = (time, timeZone) =>
+  new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false, timeZone });
+
+function make(tag, text = '', className = '') {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  e.className = className;
+  return e;
+}
+
+const answers = new Map();
+let lastRoute = 0;
+async function getJson(url) {
+  if (answers.has(url)) return answers.get(url);
+  if (url.startsWith(ROUTER)) {
+    const id = job, pause = lastRoute + 1100 - Date.now();
+    if (pause > 0) await wait(pause);
+    if (id !== job) throw new Error('Replaced by a newer search');
+    lastRoute = Date.now();
+  }
+  const response = await fetch(url), data = await response.json();
+  if (!response.ok) throw Object.assign(new Error(`${url} answered ${response.status}`), { code: data.code });
+  if (answers.size > 20) answers.clear();
+  answers.set(url, data);
+  return data;
+}
+
+// ---------- Geometry ----------
+const RAD = Math.PI / 180;
+
+function metres(a, b) {
+  const s = Math.sin((b.lat - a.lat) * RAD / 2) ** 2 +
+    Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin((b.lng - a.lng) * RAD / 2) ** 2;
+  return 12742017.6 * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
+// Evenly spaced points along a line, each with its distance d from the start
+function resample(line) {
+  const at = [0];
+  for (let i = 1; i < line.length; i++) at.push(at[i - 1] + metres(line[i - 1], line[i]));
+  const total = at.at(-1), n = clamp(Math.ceil(total / MIN_STEP), 1, MAX_SAMPLES), out = [];
+  for (let i = 0, j = 1; i <= n; i++) {
+    const d = total * i / n;
+    while (j < line.length - 1 && at[j] < d) j++;
+    const p = line[j - 1], q = line[j], f = (d - at[j - 1]) / (at[j] - at[j - 1]) || 0;
+    out.push({ d, lat: p.lat + f * (q.lat - p.lat), lng: p.lng + f * (q.lng - p.lng) });
+  }
+  return out;
+}
+
+// Points of an encoded polyline, the compact text format that routing services use
+function decode(text, precision = 6) {
+  const out = [], scale = 10 ** precision;
+  let i = 0, lat = 0, lng = 0;
+  const next = () => {
+    let bits, n = 0, unit = 1;
+    do { bits = text.charCodeAt(i++) - 63; n += (bits & 31) * unit; unit *= 32; } while (bits >= 32);
+    return n % 2 ? -(n + 1) / 2 : n / 2;
+  };
+  while (i < text.length) {
+    lat += next();
+    lng += next();
+    out.push({ lat: lat / scale, lng: lng / scale });
+  }
+  return out;
+}
+
+// ---------- Elevation ----------
+const tiles = new Map();
+
+// Heights of one terrain image, or null where the source has none at this zoom
+function terrain(source, name) {
+  const url = source.url(name);
+  if (!tiles.has(url)) {
+    tiles.set(url, loadTerrain(source, url));
+    tiles.get(url).catch(() => tiles.delete(url));
+  }
+  return tiles.get(url);
+}
+async function loadTerrain({ size, nodata }, url) {
+  const response = await fetch(url);
+  if (response.status === 404 || response.status === 204) return null;
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+  const image = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const canvas = make('canvas');
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(image, 0, 0);
+  const rgba = context.getImageData(0, 0, size, size).data;
+  return Float32Array.from({ length: size * size }, (_, i) => {
+    const [r, g, b] = [rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]];
+    return nodata && b === 1 ? NaN : r * 256 + g + b / 256 - 32768;
+  });
+}
+
+// The four terrain pixels around a point, with their weights
+function corners({ size }, p, zoom) {
+  const world = size * 2 ** zoom, s = Math.sin(p.lat * RAD);
+  const X = (p.lng + 180) / 360 * world - .5, Y = (.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world - .5;
+  const x = Math.floor(X), y = Math.floor(Y), fx = X - x, fy = Y - y;
+  return [[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => {
+    const px = (x + dx + world) % world, py = clamp(y + dy, 0, world - 1);
+    return {
+      tile: `${zoom}/${Math.floor(px / size)}/${Math.floor(py / size)}`,
+      index: py % size * size + px % size,
+      weight: (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy)
+    };
+  });
+}
+
+// Height of a point from the finest zoom that exists there
+async function sample(source, p, zoom) {
+  for (let z = zoom; z >= 0; z--) {
+    const around = corners(source, p, z), data = await Promise.all(around.map(c => terrain(source, c.tile)));
+    if (data.every(Boolean)) return { h: sum(around.map((c, i) => c.weight * data[i][c.index])), zoom: source.coarse ? 12 : z };
+  }
+  return { h: 0, zoom: 0 };                       // no land data at all: open sea
+}
+
+// Heights of many points, at the finest zoom that keeps the download reasonable
+function read(source, pts) {
+  let zoom = source.zoom;
+  const count = () => new Set(pts.flatMap(p => corners(source, p, zoom).map(c => c.tile))).size;
+  while (zoom > 2 && count() > MAX_TILES) zoom--;
+  return Promise.all(pts.map(p => sample(source, p, zoom)));
+}
+
+// Heights of all points, how to treat them, and a note if they are less reliable than usual
+async function heights(pts) {
+  if (tiles.size > 150) tiles.clear();            // keep memory in check
+  const found = new Map();
+  const inIsrael = pts.filter(p => p.lat > 29.4 && p.lat < 33.4 && p.lng > 34.1 && p.lng < 35.95);
+  try {
+    (await read(ISRAEL, inIsrael)).forEach((s, i) => { if (s.zoom === 13 && !isNaN(s.h)) found.set(inIsrael[i], s); });
+  } catch (e) { console.warn('Israel heights failed', e); }
+
+  const others = pts.filter(p => !found.has(p));
+  let backup = false;
+  const samples = await read(WORLD, others).catch(e => {
+    console.warn('Detailed heights failed', e);
+    backup = true;
+    return read(BACKUP, others);
+  }).catch(() => { throw new Error('No elevation service answered. Check your connection and try again.'); });
+  samples.forEach((s, i) => found.set(others[i], s));
+
+  const all = pts.map(p => found.get(p)), mostly = zoom => all.filter(s => s.zoom >= zoom).length > .9 * all.length;
+  const treat = mostly(14) ? FINE : mostly(13) ? MEDIUM : COARSE;
+  const note = treat !== COARSE ? '' : backup ? 'The detailed elevation source did not answer, so these heights are less accurate.'
+    : 'Heights are less accurate here: the path is long, or only 30 m satellite data exists.';
+  return { h: all.map(s => s.h), treat, note };
+}
+
+// Climb, descent and slopes along a path
+function analyse(pts, raw, treat) {
+  const last = pts.length - 1, step = pts[1].d - pts[0].d;
+  const reach = Math.round(treat.smooth / step), half = Math.max(1, Math.round(treat.slope / step));
+  const h = raw.map((_, i) => {
+    const m = Math.min(reach, i, last - i);       // symmetric window, so slopes aren't bent at the ends
+    let total = 0, weights = 0;
+    for (let j = -m; j <= m; j++) {
+      const w = m + 1 - Math.abs(j);
+      total += w * raw[i + j];
+      weights += w;
+    }
+    return total / weights;
+  });
+  let up = 0, down = 0, from = h[0];
+  h.forEach((v, i) => {                           // the last bit always counts, so up - down is the true difference
+    if (Math.abs(v - from) < treat.climb && i < last) return;
+    if (v > from) up += v - from; else down += from - v;
+    from = v;
+  });
+  const prof = pts.map((p, i) => {
+    const a = Math.max(0, i - half), b = Math.min(last, i + half);
+    const slope = (h[b] - h[a]) / (pts[b].d - pts[a].d) * 100 || 0;
+    return { ...p, h: h[i], slope, color: SLOPES.find(s => Math.abs(slope) < s.below).color };
+  });
+  return { prof, up, down, steep: Math.max(...prof.map(p => Math.abs(p.slope))), dist: pts[last].d };
+}
+
+// ---------- Bus options, compared by climbing on foot ----------
+// A trip is a list of legs. A walk has a key, line, secs and stairs. A ride has a name, from, to and start.
+const KIND = { BUS: 'Bus', COACH: 'Bus', TRAM: 'Tram', SUBWAY: 'Metro', FUNICULAR: 'Funicular', AERIAL_LIFT: 'Cable car', FERRY: 'Ferry' };
+const lineName = x => `${KIND[x.mode] || (/RAIL|SUBURBAN/.test(x.mode) ? 'Train' : 'Line')} ${x.routeShortName || x.displayName || ''}`.trim();
+const stop = place => ({ ...place, lng: place.lon });
+const isRide = leg => 'name' in leg;
+const title = o => o.rides.map(r => r.name).join(' + ') || 'Walk all the way';
+
+function planLeg(leg) {
+  const line = decode(leg.legGeometry.points, leg.legGeometry.precision);
+  if (leg.mode !== 'WALK') return { name: lineName(leg), from: stop(leg.from), to: stop(leg.to), start: leg.startTime, line };
+  const stairs = sum((leg.steps || []).filter(s => s.relativeDirection === 'STAIRS').map(s => s.distance));
+  return { key: leg.legGeometry.points, line, stairs };
+}
+
+// Trips from the trip planner, which only keeps the quickest stops
+async function plannedTrips(time) {
+  const id = job, trips = [];
+  let answered = false;
+  // All options, direct lines only, and stops close to A and B: together they give a varied list
+  const far = '&maxPreTransitTime=1500&maxPostTransitTime=1500', near = '&maxPreTransitTime=420&maxPostTransitTime=420';
+  for (const limits of [far, far + '&maxTransfers=0', near]) try {
+    const plan = await getJson(`${TRANSIT}/plan?fromPlace=${latLng(pt.a)}&toPlace=${latLng(pt.b)}` +
+      `&time=${encodeURIComponent(time)}&numItineraries=12&maxDirectTime=7200${limits}`);
+    if (id !== job) break;
+    answered = true;
+    const onFoot = t => t.legs.every(l => l.mode === 'WALK');
+    for (const t of [...(plan.itineraries || []).filter(t => !onFoot(t)), ...(plan.direct || []).filter(onFoot).slice(0, 1)]) {
+      if (t.legs.some(l => l.cancelled)) continue;
+      trips.push({ legs: t.legs.map(planLeg), start: Date.parse(t.startTime), end: Date.parse(t.endTime), secs: t.duration });
+    }
+  } catch (e) { console.warn('Trip planner failed', e); }
+  return answered ? trips : null;
+}
+
+// Walks between a point and many stops, in one request
+async function walksVia(point, stops, toStop) {
+  const places = stops.flatMap(s => toStop ? [point, s] : [s, point]);
+  const data = await getJson(`${ROUTER}/routed-foot/route/v1/driving/${places.map(lngLat).join(';')}` +
+    '?overview=false&steps=true&geometries=polyline6&continue_straight=false');
+  return new Map(stops.map((s, i) => {
+    const leg = data.routes[0].legs[i * 2];       // every second leg is the way back, which is not needed
+    return [s.stopId, { key: `${toStop ? 'to' : 'from'} ${s.stopId}`, secs: leg.duration, stairs: 0, line: leg.steps.flatMap(x => decode(x.geometry)) }];
+  }));
+}
+
+// Every direct line with every pair of its stops near A and B, to also find rides that go a stop further to avoid a climb
+async function directLines(time) {
+  const events = async (p, extra) => (await getJson(`${TRANSIT}/stoptimes?center=${latLng(p)}&radius=${STOP_RADIUS}` +
+    `&exactRadius=true&n=2500&time=${encodeURIComponent(time)}&direction=LATER${extra}`)).stopTimes.filter(x => !x.cancelled && !x.tripCancelled);
+  const [departures, arrivals] = await Promise.all([events(pt.a, ''), events(pt.b, '&arriveBy=true')]);
+
+  const arrivalsOf = new Map(), lines = new Map();
+  for (const x of arrivals) if (x.place.dropoffType !== 'NOT_ALLOWED') arrivalsOf.set(x.tripId, [...arrivalsOf.get(x.tripId) || [], stop(x.place)]);
+  for (const x of departures) {
+    const from = stop(x.place), leaves = Date.parse(from.departure), key = x.routeShortName + '|' + x.headsign;
+    if (from.pickupType === 'NOT_ALLOWED' || leaves < Date.parse(time) + metres(pt.a, from) * 900) continue;   // can't be reached in time
+    for (const to of arrivalsOf.get(x.tripId) || []) {
+      if (Date.parse(to.arrival) <= leaves) continue;
+      if (!lines.has(key)) lines.set(key, []);
+      lines.get(key).push({ name: lineName(x), from, to, start: from.departure, tripId: x.tripId });
+    }
+  }
+  if (!lines.size) return null;
+
+  // Rank stops roughly by climb and distance, and measure the walks of the best ones of each line
+  const stopsOf = (rides, side) => [...new Map(rides.map(r => [r[side].stopId, r[side]])).values()];
+  const rides = [...lines.values()].flat(), stops = [...stopsOf(rides, 'from'), ...stopsOf(rides, 'to')];
+  const [hA, hB, ...h] = (await heights([pt.a, pt.b, ...stops])).h, heightOf = new Map(stops.map((s, i) => [s.stopId, h[i]]));
+  const cost = {
+    from: s => Math.max(0, heightOf.get(s.stopId) - hA) + metres(pt.a, s) * 1.3 / WALK_COST,
+    to: s => Math.max(0, hB - heightOf.get(s.stopId)) + metres(s, pt.b) * 1.3 / WALK_COST
+  };
+  const best = side => {
+    const ranked = [...lines.values()].map(l => stopsOf(l, side).sort((x, y) => cost[side](x) - cost[side](y))), chosen = new Map();
+    for (let i = 0; i < 6; i++) for (const s of ranked.map(r => r[i])) if (s && chosen.size < MAX_STOPS) chosen.set(s.stopId, s);
+    return [...chosen.values()];
+  };
+  const toStop = await walksVia(pt.a, best('from'), true), fromStop = await walksVia(pt.b, best('to'), false);
+  return { lines, toStop, fromStop };
+}
+
+// The trips of each direct line with its best pair of stops, once the walks are measured
+function bestDirectTrips({ lines, toStop, fromStop }, measured, time) {
+  const cost = walk => { const m = measured.get(walk.key); return m ? m.up + m.dist / WALK_COST : 0; };
+  return [...lines.values()].flatMap(rides => {
+    const pairs = new Map(), earliest = Date.parse(time);
+    for (const ride of rides) {
+      const before = toStop.get(ride.from.stopId), after = fromStop.get(ride.to.stopId);
+      if (!before || !after) continue;
+      const start = Date.parse(ride.start) - before.secs * 1000, end = Date.parse(ride.to.arrival) + after.secs * 1000;
+      if (start < earliest || start > earliest + MAX_WAIT * 60000) continue;
+      const key = ride.from.stopId + '|' + ride.to.stopId;
+      if (!pairs.has(key)) pairs.set(key, { cost: cost(before) + cost(after), trips: [] });
+      pairs.get(key).trips.push({ legs: [before, ride, after], start, end, secs: (end - start) / 1000 });
+    }
+    return pairs.size ? minBy([...pairs.values()], p => p.cost).trips : [];
+  });
+}
+
+// Climb of every different walk, with all heights read together
+async function measureWalks(walks) {
+  const paths = new Map(walks.map(w => [w.key, w.line.length > 1 ? resample(w.line) : []]).filter(([, pts]) => pts.length && pts.at(-1).d >= 5));
+  const measured = new Map(), { h, treat, note } = await heights([...paths.values()].flat());
+  let i = 0;
+  for (const [key, pts] of paths) measured.set(key, analyse(pts, h.slice(i, i += pts.length), { ...treat, climb: 1 }));
+  return { measured, note };
+}
+
+// One option: the same lines and stops, with one or more departures
+function makeOption(trips, extra, measured) {
+  trips.sort((x, y) => x.start - y.start);
+  const { legs, end, secs } = trips[0], rides = legs.filter(isRide);
+  const o = { trips, extra, rides, end, secs, climbs: Array(rides.length + 1).fill(0), up: 0, down: 0, steep: 0, dist: 0, stairs: 0, prof: [], cuts: [] };
+  legs.forEach((leg, part) => {
+    if (isRide(leg)) return o.cuts.push({ d: o.dist, name: leg.name });
+    o.stairs += leg.stairs;
+    const walk = measured.get(leg.key);
+    if (!walk) return;
+    o.climbs[o.cuts.length] += walk.up;
+    o.up += walk.up;
+    o.down += walk.down;
+    o.steep = Math.max(o.steep, walk.steep);
+    o.prof.push(...walk.prof.map(p => ({ ...p, d: p.d + o.dist, part })));
+    o.dist += walk.dist;
+  });
+  return o;
+}
+
+const ORDER = { up: (x, y) => Math.round(x.up) - Math.round(y.up), end: () => 0, walk: (x, y) => x.dist - y.dist };
+const sortBy = (list, order) => list.sort((x, y) =>       // walking all the way always comes last
+  !x.rides.length - !y.rides.length || ORDER[order](x, y) || x.end - y.end || x.up - y.up);
+
+// The least climbing, the earliest arrival, and then the next least climbing ones, on other lines if possible
+function chooseOptions(all) {
+  const useful = all.filter(o => o.prof.length).filter((o, _, list) =>        // drop extra options that another one beats in every way
+    !o.extra || !list.some(x => x !== o && x.up <= o.up + .5 && x.dist <= o.dist + 20 && x.secs <= o.secs && x.end <= o.end));
+  const buses = sortBy(useful.filter(o => o.rides.length), 'up'), keep = new Set(buses.slice(0, 1));
+  if (buses.length) keep.add(minBy(buses, o => o.end));
+  for (const sameLine of [false, true]) for (const o of buses) {
+    if (keep.size < BUS_OPTIONS && (sameLine || ![...keep].some(k => title(k) === title(o)))) keep.add(o);
+  }
+  return [...buses.filter(o => keep.has(o)), ...useful.filter(o => !o.rides.length)];
+}
+
+async function compare(id, fit) {
+  setNow();
+  const time = new Date($('time').value || Date.now()).toISOString();
+  const [plan, direct] = await Promise.all([
+    plannedTrips(time),
+    directLines(time).catch(e => console.warn('Could not check every stop', e))
+  ]);
+  if (id !== job) return;
+  if (!plan && !direct) throw new Error('The free trip planner did not answer. Try again in a minute.');
+  const planned = plan || [];
+  if (!planned.some(t => !t.legs.some(isRide))) try {     // too far for the planner's walk: ask the walking router
+    const walk = (await walksVia(pt.a, [{ stopId: 'B', ...pt.b }], true)).get('B'), start = Date.parse(time);
+    planned.push({ legs: [walk], start, end: start + walk.secs * 1000, secs: walk.secs });
+  } catch (e) { console.warn('No walk for the whole way', e); }
+  if (id !== job) return;
+
+  const walks = [...planned.flatMap(t => t.legs.filter(l => !isRide(l))), ...direct ? [...direct.toStop.values(), ...direct.fromStop.values()] : []];
+  const { measured, note } = await measureWalks(walks);
+  if (id !== job) return;
+
+  const groups = new Map(), keyOf = t => t.legs.filter(isRide).map(r => [r.name, r.from.stopId, r.to.stopId]).join('|');
+  const add = (trips, extra) => {
+    const known = new Set(groups.keys());
+    for (const t of trips) {
+      const key = keyOf(t);
+      if (extra && known.has(key)) continue;
+      if (!groups.has(key)) groups.set(key, { trips: new Map(), extra });
+      groups.get(key).trips.set(t.start, t);
+    }
+  };
+  add(planned, false);
+  if (direct) add(bestDirectTrips(direct, measured, time), true);
+  if (!groups.size) throw new Error('No bus or train found for this time. Try another time, or choose Walk.');
+  options = chooseOptions([...groups.values()].map(g => makeOption([...g.trips.values()], g.extra, measured)));
+  if (!options.length) throw new Error('These points are right at the stops, so there is nothing to walk. Move A or B.');
+
+  $('src').textContent = note;
+  $('opts').classList.remove('off');
+  $('split').classList.add('two');
+  $('sort').value = 'up';
+  listOptions();
+  pick(options[0], fit);
+  say(summary());
+}
+
+function summary() {
+  const buses = options.filter(o => o.rides.length), foot = options.find(o => !o.rides.length);
+  const whole = foot ? `Walking all the way: ${height(foot.up)} climb, ${distance(foot.dist)}.` : '';
+  if (!buses.length) return 'No bus or train found for this time. ' + whole;
+  if (phone.matches) return whole;
+  const best = buses[0], quick = minBy(buses, o => o.end);
+  const name = o => `${title(o)} to ${isolate(o.rides.at(-1).to.name)}, ${height(o.up)}. `;    // one line can appear with different stops
+  return `Least climbing by bus: ${name(best)}` + (quick === best ? 'It also arrives first. ' : `Earliest arrival: ${name(quick)}`) + whole;
+}
+
+function listOptions() {
+  sortBy(options, $('sort').value);
+  $('list').replaceChildren(...options.map(o => {
+    const { rides, climbs } = o, card = make('button', '', 'opt'), up = make('span', height(o.up), 'up');
+    const climbText = !rides.length ? '' : `↑ ${height(climbs[0])} to the stop, ` +
+      (rides.length > 1 ? `↑ ${height(sum(climbs.slice(1, -1)))} changing, ` : '') + `↑ ${height(climbs.at(-1))} after. `;
+    const stairs = o.stairs ? `, ${distance(o.stairs)} of it stairs` : o.extra ? ' (stairs not checked)' : '';
+    up.append(make('small', 'climb'));
+    card.append(up, make('span', title(o), 'ln'), make('span', duration(o.secs), 'tm'),
+      make('span', `${climbText}${distance(o.dist)} on foot${stairs}`, 'sub'));
+    if (rides.length) {
+      const via = make('span', 'Board at ', 'via');
+      via.append(make('bdi', rides[0].from.name), ', get off at ', make('bdi', rides.at(-1).to.name));
+      card.append(via);
+    }
+    card.append(make('span', rides.length ? 'Leave ' + o.trips.slice(0, 2).map(t => clock(t.start, rides[0].from.tz)).join(', ') : 'Any time', 'dep'));
+    card.type = 'button';
+    card.onclick = () => pick(o, true);
+    card.setAttribute('aria-pressed', o === result);
+    o.card = card;
+    return card;
+  }));
+}
+
+function pick(o, fit) {
+  result = o;
+  selected = -1;
+  dot.remove();
+  options.forEach(x => x.card.setAttribute('aria-pressed', x === o));
+  if (phone.matches) centre(o.card);
+  $('trip').replaceChildren(...o.rides.flatMap((r, i) => [
+    `${i ? ' Then ' : ''}${r.name} at ${clock(r.start, r.from.tz)} from `, make('bdi', r.from.name), ' to ', make('bdi', r.to.name), '.'
+  ]), o.rides.length ? ` Arrive ${clock(o.end, o.rides[0].from.tz)}.` : 'On foot from A to B.');
+  show(fit);
+  for (const r of o.rides) if (!r.line) drawCourse(r).then(() => { if (result === o) { show(false); frame(); } }, console.warn);
+}
+
+// Rides from directLines come without their course on the map
+async function drawCourse(ride) {
+  const trip = await getJson(`${TRANSIT}/trip?tripId=${encodeURIComponent(ride.tripId)}`);
+  const line = trip.legs.flatMap(l => decode(l.legGeometry.points, l.legGeometry.precision));
+  const nearest = s => line.indexOf(minBy(line, p => metres(p, s))), i = nearest(ride.from), j = nearest(ride.to);
+  ride.line = i < j ? line.slice(i, j + 1) : [ride.from, ride.to];
+}
+
+// ---------- Map ----------
+const phone = matchMedia('(max-width:700px),(max-height:480px)');
+const sheet = matchMedia('(max-width:700px) and (min-height:481px)');       // upright phone: results are a sheet
+
+const map = L.map('map', { zoomControl: false }).setView([32.793, 35.01], 14);
+const osm = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (<a href="https://www.openstreetmap.org/fixthemap">fix the map</a>)';
+// Two free maps that need no key. If the first stops answering, the app moves to the second.
+const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 19, maxNativeZoom: 17, attribution: osm + ', SRTM | Map: <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' }).addTo(map);
+const paths = L.tileLayer('https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', { maxZoom: 20, attribution: osm + ' | Map: <a href="https://www.cyclosm.org">CyclOSM</a>, hosted by <a href="https://openstreetmap.fr">OpenStreetMap France</a>' });
+let missing = 0;
+topo.on('tileload', () => missing = 0);
+topo.on('tileerror', () => { if (++missing === 6 && map.hasLayer(topo)) { topo.remove(); paths.addTo(map); } });
+L.control.zoom({ position: 'topright' }).addTo(map);
+L.control.layers({ 'Hills and bus stops': topo, 'Streets and paths': paths }, null, { position: 'topright' }).addTo(map);
+L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
+if (phone.matches) map.attributionControl.setPrefix(false);
+
+const drawn = L.layerGroup().addTo(map);
+const dot = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 3, fillColor: ACCENT, fillOpacity: 1, interactive: false });
+const draw = (line, style) => L.polyline(line, { interactive: false, ...style }).addTo(drawn);
+
+// ---------- State ----------
+const MINE = 'My location';
+const pt = { a: null, b: null }, marks = {};      // the two points and their markers
+const asked = { a: '', b: '' };                   // text last looked up in each field
+const turn = { a: 0, b: 0 };                      // changes with every new value, to ignore slow answers
+let mode = 'transit', job = 0, options = [], result = null;     // result: the path or option on show
+let armed = null;                                 // point that the next tap on the map sets
+let view = null, moved = false;                   // what should be in view, and whether the map was dragged away
+let ownTime = false;                              // until a time is chosen, leave now
+
+function say(text, bad = false) {
+  $('status').textContent = text;
+  $('status').classList.toggle('bad', bad);
+  requestAnimationFrame(() => setSheet(bad ? 0 : level));
+}
+
+function setPoint(k, p, label) {
+  turn[k]++;
+  p = L.latLng(clamp(p.lat, -85, 85), p.lng).wrap();
+  pt[k] = { lat: p.lat, lng: p.lng };
+  $('q' + k).value = asked[k] = label || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
+  if (marks[k]) return marks[k].setLatLng(p);
+  const name = k.toUpperCase(), icon = L.divIcon({ className: 'mk', html: `<b>${name}</b>`, iconSize: [30, 30] });
+  marks[k] = L.marker(p, { draggable: true, title: `Point ${name}: drag to move`, icon }).addTo(map);
+  marks[k].on('dragend', () => { setPoint(k, marks[k].getLatLng()); update(false); });
+}
+
+function clearPoints() {
+  for (const k of ['a', 'b']) {
+    turn[k]++;
+    pt[k] = null;
+    marks[k]?.remove();
+    delete marks[k];
+    $('q' + k).value = asked[k] = '';
+  }
+}
+
+function setNow() {
+  const now = new Date();
+  if (!ownTime) $('time').value = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function clearResult() {
+  if (level < 0) level = 0;                       // a new search opens a closed sheet
+  result = view = null;
+  drawn.clearLayers();
+  dot.remove();
+  for (const id of ['result', 'opts']) $(id).classList.add('off');
+  $('split').classList.remove('two');
+  $('gpx').disabled = true;
+}
+
+const askForPoint = () => say(`Tap the map to set point ${pt.a ? 'B' : 'A'}.`);
+
+// Find and show everything again after A, B, the mode or the time changed
+async function update(fit = true) {
+  const id = ++job, { a, b } = pt;
+  clearResult();
+  $('when').classList.toggle('off', mode !== 'transit');
+  const short = p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
+  const hash = a && b ? '#' + new URLSearchParams({ a: short(a), b: short(b), m: mode, ...asked.a === MINE && { me: 1 } }) : '';
+  history.replaceState(null, '', location.pathname + location.search + hash);
+  if (!a || !b) return askForPoint();
+  fold(true);
+  if (metres(a, b) < 5) return say('A and B are at the same place. Drag one of them away.', true);
+  say(mode === 'transit' ? 'Finding bus options and measuring the walks…' : 'Finding the path and reading its elevation…');
+  try {
+    await (mode === 'transit' ? compare(id, fit) : showPath(id, fit));
+  } catch (e) {
+    if (id !== job) return;
+    console.error(e);
+    say(e.message, true);
+  }
+}
+
+async function showPath(id, fit) {
+  const { line, gap } = await findPath();
+  if (id !== job) return;
+  const pts = resample(line);
+  if (pts.at(-1).d < 5) throw new Error('Both points lead to the same spot on the nearest road. Move them apart, or choose Straight.');
+  const { h, treat, note } = await heights(pts);
+  if (id !== job) return;
+  result = analyse(pts, h, treat);
+  $('src').textContent = note;
+  show(fit);
+  say(gap > 100 ? `The nearest road or path is ${distance(gap)} from one of your points, so the profile starts or ends there.`
+    : phone.matches ? 'Slide along the chart to follow the path on the map.'
+    : 'Move along the chart to see where you are on the map. Drag A or B to change the path.');
+}
+
+async function findPath() {
+  if (mode === 'line') return { line: [pt.a, pt.b], gap: 0 };
+  try {
+    const data = await getJson(`${ROUTER}/routed-${mode}/route/v1/driving/${lngLat(pt.a)};${lngLat(pt.b)}?overview=full&geometries=geojson`);
+    return {
+      line: data.routes[0].geometry.coordinates.map(([lng, lat]) => ({ lat, lng })),
+      gap: Math.max(...data.waypoints.map(w => w.distance))
+    };
+  } catch (e) {
+    throw new Error(['NoRoute', 'NoSegment'].includes(e.code) ? 'No route found between these points. Move one, or choose Straight.'
+      : 'The routing service did not answer. Wait a moment and try again, or choose Straight.');
+  }
+}
+
+// ---------- Results ----------
+// The profile cut at every bus ride, and then into stretches of one slope colour
+const split = prof => prof.reduce((parts, p, i) => {
+  if (i && p.part === prof[i - 1].part) parts.at(-1).push(p); else parts.push([p]);
+  return parts;
+}, []);
+function stretches(prof) {
+  const out = [];
+  for (const part of split(prof)) for (let i = 1; i < part.length; i++) {
+    if (i > 1 && out.at(-1).color === part[i].color) out.at(-1).points.push(part[i]);
+    else out.push({ color: part[i].color, points: [part[i - 1], part[i]] });
+  }
+  return out;
+}
+
+function stats({ prof, up, down, steep, dist, rides, climbs }) {
+  const end = [['Descent', height(down)]], steepest = ['Steepest', Math.round(steep) + '%'], hs = prof.map(p => p.h);
+  if (!rides) return [['Distance', distance(dist)], ['Climb', height(up)], ...end, ['Lowest', height(Math.min(...hs))], ['Highest', height(Math.max(...hs))], steepest];
+  if (!rides.length) return [['Total climb', height(up)], ['Distance', distance(dist)], ...end, steepest];
+  const changing = rides.length > 1 ? [['Climb when changing', height(sum(climbs.slice(1, -1)))]] : [];
+  return [['Climb to the stop', height(climbs[0])], ...changing, ['Climb from drop-off', height(climbs.at(-1))], ['Total climb', height(up)], ...end, steepest];
+}
+
+function show(fit) {
+  const { prof, rides } = result, inView = [...prof];
+  drawn.clearLayers();
+  for (const { from, to, line = [from, to] } of rides || []) {
+    draw(line, { color: '#fff', weight: 8 });
+    draw(line, { color: ACCENT, weight: 4, dashArray: '8 6' });
+    for (const s of [from, to]) L.circleMarker(s, { radius: 6, color: ACCENT, weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(make('bdi', s.name)).addTo(drawn);
+    inView.push(...line);
+  }
+  split(prof).forEach(part => draw(part, { color: '#fff', weight: 9 }));
+  stretches(prof).forEach(s => draw(s.points, { color: s.color, weight: 5 }));
+  $('stats').replaceChildren(...stats(result).map(([label, value]) => {
+    const row = make('div');
+    row.append(make('dt', label), make('dd', value));
+    return row;
+  }));
+  $('result').classList.remove('off');
+  $('trip').classList.toggle('off', !rides);
+  $('gpx').disabled = false;
+  map.invalidateSize();
+  view = L.latLngBounds(inView);
+  setSheet(level);
+  if (fit) { moved = false; frame(); }
+  drawChart();
+  fold(true);
+}
+
+// Bring the whole route into the part of the map that nothing covers. Not animated, because the map ignores
+// a second move while the first one is still running.
+function frame() {
+  if (!view || moved || sheet.matches && level === 2) return;
+  map.invalidateSize({ animate: false });
+  const covered = Math.max(0, panel.offsetHeight - 14 - (innerHeight - map.getSize().y));      // by the open sheet
+  const [topLeft, bottomRight] = sheet.matches ? [[30, 88], [30, 62 + covered]] : phone.matches ? [[30, 28], [56, 34]] : [[370, 50], [56, 34]];
+  map.fitBounds(view, { paddingTopLeft: topLeft, paddingBottomRight: bottomRight, maxZoom: 17, animate: false });
+}
+map.on('dragstart', () => moved = true);
+
+// ---------- Chart ----------
+const EDGE = { left: 58, right: 14, top: 24, bottom: 24 };
+let scale = null, selected = -1;
+
+function ticks(lo, hi, count) {
+  const raw = (hi - lo) / count, unit = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find(k => k * unit >= raw) * unit, out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) out.push(v);
+  return out;
+}
+
+function drawChart() {
+  const { clientWidth: W, clientHeight: H } = $('chart');
+  if (!result || !W) return;
+  const { prof, dist, cuts = [] } = result, hs = prof.map(p => p.h), lo = Math.min(...hs), hi = Math.max(...hs);
+  const pad = (hi - lo) * .06 + 1 + Math.max(0, 20 - (hi - lo)) / 2, bottom = lo - pad, top = hi + pad, base = H - EDGE.bottom;
+  const X = d => EDGE.left + d / dist * (W - EDGE.left - EDGE.right), Y = h => EDGE.top + (top - h) / (top - bottom) * (base - EDGE.top);
+  const xy = p => `${X(p.d).toFixed(1)} ${Y(p.h).toFixed(1)}`;
+  const text = (x, y, anchor, t, cls = '') => `<text class="${cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}">${make('i', t).innerHTML}</text>`;
+  const rule = (x1, x2, y1, y2, color, width = 1) => `<line x1="${x1}" x2="${x2}" y1="${y1}" y2="${y2}" stroke="${color}" stroke-width="${width}"/>`;
+
+  $('chart').innerHTML = [
+    ...ticks(bottom, top, 4).map(v => rule(EDGE.left, W - EDGE.right, Y(v), Y(v), GRID) + text(EDGE.left - 8, Y(v) + 4, 'end', height(v))),
+    ...stretches(prof).map(({ color, points }) => `<path fill="${color}" d="M${X(points[0].d).toFixed(1)} ${base}L${points.map(xy).join('L')}L${X(points.at(-1).d).toFixed(1)} ${base}Z"/>`),
+    `<path fill="none" stroke="${INK}" stroke-width="2" stroke-linejoin="round" d="${split(prof).map(part => 'M' + part.map(xy).join('L')).join('')}"/>`,
+    ...cuts.map(c => {                            // a bus ride is squeezed into a line
+      const x = X(c.d), fits = x < W - 90;
+      return rule(x, x, EDGE.top, base, ACCENT, 3) + text(x + (fits ? 7 : -7), EDGE.top + 11, fits ? 'start' : 'end', c.name, 'ride');
+    }),
+    ...ticks(0, dist, clamp(W / 110, 2, 8)).filter(d => X(d) <= W - 26)
+      .map(d => text(X(d), H - 6, 'middle', dist >= 1000 ? +(d / 1000).toFixed(2) + ' km' : Math.round(d) + ' m')),
+    `<g id="cursor" class="off">${rule(0, 0, EDGE.top, base, INK)}<circle r="5" fill="${ACCENT}" stroke="#fff" stroke-width="2"/>${text(0, 15, 'middle', '', 'tip')}</g>`
+  ].join('');
+  scale = { X, Y, W };
+  if (selected >= 0) select(Math.min(selected, prof.length - 1));
+}
+
+// Mark one point of the profile on the chart and on the map, or none with -1
+function select(i) {
+  selected = i;
+  if (!result || !$('cursor')) return;
+  $('cursor').classList.toggle('off', i < 0);
+  if (i < 0) return dot.remove();
+  const p = result.prof[i], x = scale.X(p.d), slope = Math.round(p.slope), [line, circle, tip] = $('cursor').children;
+  line.setAttribute('x1', x);
+  line.setAttribute('x2', x);
+  circle.setAttribute('cx', x);
+  circle.setAttribute('cy', scale.Y(p.h));
+  tip.setAttribute('x', clamp(x, 125, scale.W - 125));
+  tip.textContent = `${height(p.h)} high, ${distance(p.d)} ${mode === 'transit' ? 'walked' : 'from A'}, ` +
+    (slope > 0 ? `${slope}% up` : slope < 0 ? `${-slope}% down` : 'flat');
+  dot.setLatLng(p).addTo(map);
+}
+
+for (const type of ['pointermove', 'pointerdown']) $('chart').addEventListener(type, e => {
+  if (!result || !scale) return;
+  const f = (e.clientX - $('chart').getBoundingClientRect().left - EDGE.left) / (scale.W - EDGE.left - EDGE.right);
+  select(Math.round(clamp(f, 0, 1) * (result.prof.length - 1)));
+});
+$('chart').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') select(-1); });
+$('chart').addEventListener('blur', () => select(-1));
+$('chart').addEventListener('keydown', e => {
+  const way = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!result || !way) return;
+  e.preventDefault();
+  const last = result.prof.length - 1;
+  select(selected < 0 ? 0 : clamp(selected + way * Math.max(1, Math.round(last / 100)), 0, last));
+});
+$('key').innerHTML = 'Slope, up or down: ' + SLOPES.map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('');
+
+// ---------- Phone: folding search bar and swipeable cards ----------
+function fold(on) {
+  const mini = Boolean(on && phone.matches && pt.a && pt.b);
+  $('card').classList.toggle('mini', mini);
+  if (!mini) return;
+  arm(null);
+  const name = k => isolate(/^-?\d+\.\d+, /.test(asked[k]) ? 'Point on map' : asked[k].split(',')[0]);
+  $('sum').querySelector('b').textContent = `${name('a')} → ${name('b')}`;
+  $('sum').querySelector('small').textContent =
+    { transit: 'Bus, leaving after ' + clock($('time').value || Date.now()), foot: 'Walk', bike: 'Bike', car: 'Drive', line: 'Straight line' }[mode];
+}
+
+function centre(card) {
+  const list = $('list');
+  list.scrollTo({ left: card.offsetLeft - list.offsetLeft - (list.clientWidth - card.offsetWidth) / 2, behavior: 'smooth' });
+}
+
+let settled = 0;
+$('list').addEventListener('scroll', () => {      // after a swipe, the card in the middle is the chosen one
+  clearTimeout(settled);
+  settled = setTimeout(() => {
+    if (!phone.matches || !options.length || !result) return;
+    const middle = e => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; };
+    const o = minBy(options, x => Math.abs(middle(x.card) - middle($('list'))));
+    if (o !== result) pick(o, true);
+  }, 140);
+});
+
+// ---------- Phone: sheet that is closed (-1), shows the cards (0), half open (1) or full (2) ----------
+const panel = $('panel'), CLOSED = 34;
+let level = 0, lastSize = '', pull = null, pulled = false;
+
+function sheetHeights() {
+  const end = id => $(id).getBoundingClientRect().bottom - panel.getBoundingClientRect().top, shown = id => !$(id).classList.contains('off');
+  const cards = shown('opts') ? end('list') + $('split').scrollTop + 10 : shown('result') ? 190 : end('status') + 12;
+  return [CLOSED, Math.round(clamp(cards, 70, innerHeight * .5)), Math.round(innerHeight * .6), innerHeight - 76];
+}
+
+function setSheet(n) {
+  if (!sheet.matches) return panel.classList.remove('low');
+  level = n;
+  if (n < 1) $('split').scrollTop = 0;
+  const all = sheetHeights(), now = all[n + 1], low = all[Math.min(n, 0) + 1], size = now + ' ' + low;
+  panel.classList.toggle('low', n < 1);
+  panel.classList.toggle('shut', n < 0);
+  panel.style.setProperty('--h', now + 'px');
+  $('stage').style.setProperty('--low', low + 'px');
+  $('grab').setAttribute('aria-expanded', n > 0);
+  if (size !== lastSize) setTimeout(frame, 260);  // after the sheet has moved
+  lastSize = size;
+}
+
+panel.addEventListener('pointerdown', e => {
+  if (!sheet.matches || e.target.closest('#chart,select,a')) return;
+  const inside = level > 0 && !e.target.closest('#grab,#status,#list');       // when open, the content scrolls...
+  pulled = false;
+  if (!inside || $('split').scrollTop <= 0) pull = { x: e.clientX, y: e.clientY, h: panel.offsetHeight, on: false, inside };
+});
+addEventListener('pointermove', e => {
+  if (!pull) return;
+  const up = pull.y - e.clientY;
+  if (!pull.on) {
+    if (pull.inside && up > 3) return pull = null;                            // ...but at its top, pulling down moves the sheet
+    if (Math.abs(up) < 8 || Math.abs(up) < Math.abs(e.clientX - pull.x)) return;
+    pull.on = pulled = true;
+    panel.classList.add('drag');
+  }
+  panel.style.setProperty('--h', clamp(pull.h + up, CLOSED, innerHeight - 76) + 'px');
+});
+panel.addEventListener('touchmove', e => {        // keep the browser from scrolling while the sheet is pulled
+  if (!pull || !e.cancelable) return;
+  const { clientX: x, clientY: y } = e.touches[0];
+  if (pull.on || pull.inside && y - pull.y > Math.abs(x - pull.x)) e.preventDefault();
+}, { passive: false });
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => {
+  const { on, h } = pull || {};
+  pull = null;
+  if (!on) return;
+  panel.classList.remove('drag');
+  const now = panel.offsetHeight, all = sheetHeights(), near = all.indexOf(minBy(all, v => Math.abs(v - now))) - 1;
+  // a clear pull moves at least one step, a long one goes to the nearest height
+  setSheet(near === level && Math.abs(now - h) > 40 ? clamp(level + Math.sign(now - h), -1, 2) : near);
+});
+panel.addEventListener('click', e => {            // letting go after a pull is not a click
+  if (pulled) { e.stopPropagation(); e.preventDefault(); }
+  pulled = false;
+}, true);
+$('grab').onclick = () => setSheet(level === 0 ? 1 : 0);
+
+const onSheetContent = new ResizeObserver(() => { if (!pull) setSheet(level); });
+for (const id of ['list', 'status']) onSheetContent.observe($(id));
+const onMapOrChart = new ResizeObserver(() => { drawChart(); map.invalidateSize(); });
+for (const id of ['chart', 'map']) onMapOrChart.observe($(id));
+for (const layout of [phone, sheet]) layout.addEventListener('change', () => { fold(true); setSheet(0); map.invalidateSize(); drawChart(); });
+addEventListener('resize', () => setSheet(level));
+
+// ---------- Controls ----------
+function arm(k) {
+  armed = k;
+  for (const x of ['a', 'b']) document.querySelector(`.pin[for=q${x}]`).classList.toggle('on', x === k);
+}
+
+map.on('click', e => {
+  const k = armed || (pt.a ? 'b' : 'a');          // with both set, a tap moves the destination
+  arm(null);
+  document.activeElement.blur();
+  setPoint(k, e.latlng);
+  update();
+});
+
+function choosePlace(k, p) {
+  hideHints();
+  arm(null);
+  setPoint(k, p, p.label);
+  $('q' + k).blur();                              // also puts the phone's keyboard away
+  if (!pt.a || !pt.b) map.setView(pt[k], 15);
+  update();
+}
+
+// Places that match a text, near the map first and then farther away
+async function findPlaces(text) {
+  const { lat, lng } = map.getCenter(), places = new Map();
+  const url = `${SUGGEST}&q=${encodeURIComponent(text)}&lat=${lat.toFixed(2)}&lon=${lng.toFixed(2)}` +
+    `&lang=${/[^\u0000-\u024f]/.test(text) ? 'default' : 'en'}`;                // local names for Hebrew, Arabic and so on
+  const near = `&bbox=${[lng - .2, lat - .15, lng + .2, lat + .15].map(v => v.toFixed(2))}`;
+  for (const area of [near, '']) {
+    if (places.size >= HINTS) break;
+    for (const { properties: p, geometry } of (await getJson(url + area)).features) {
+      const address = [p.street, p.housenumber].filter(Boolean).join(' '), name = p.name || address;
+      const kind = p.osm_value === 'bus_stop' ? 'Bus stop' : p.name && address !== name ? address : '';
+      const detail = [kind, p.city || p.county || p.state].filter(Boolean).join(', '), label = [name, detail].filter(Boolean).join(', ');
+      if (name && !places.has(label)) places.set(label, { name, detail, label, lng: geometry.coordinates[0], lat: geometry.coordinates[1] });
+    }
+  }
+  return [...places.values()].slice(0, HINTS);
+}
+
+// Suggestions under the field while typing
+const hintList = make('ul');
+hintList.id = 'hints';
+hintList.role = 'listbox';
+hintList.onpointerdown = e => e.preventDefault();  // keep the field focused while a suggestion is tapped
+let hints = { places: [], at: -1 }, typing = 0;
+function hideHints() {
+  clearTimeout(typing);
+  hints = { places: [], at: -1 };
+  hintList.remove();
+  for (const k of ['a', 'b']) $('q' + k).setAttribute('aria-expanded', false);
+}
+function suggest(k) {
+  const text = $('q' + k).value.trim(), mine = ++turn[k];
+  clearTimeout(typing);
+  if (text.length < 2 || parsePoint(text)) return hideHints();
+  typing = setTimeout(async () => {
+    const places = await findPlaces(text).catch(() => []);
+    if (mine !== turn[k] || document.activeElement !== $('q' + k)) return;
+    hideHints();
+    if (!places.length) return;
+    hints = { k, text, places, at: -1 };
+    hintList.replaceChildren(...places.map(p => {
+      const item = make('li');
+      item.role = 'option';
+      item.append(make('bdi', p.name), make('small', p.detail));
+      item.onclick = () => choosePlace(k, p);
+      return item;
+    }));
+    $('f' + k).append(hintList);
+    $('q' + k).setAttribute('aria-expanded', true);
+  }, 300);
+}
+function moveHint(step) {
+  const items = [...hintList.children];
+  hints.at = (hints.at + step + items.length + (hints.at < 0 && step < 0 ? 1 : 0)) % items.length;
+  items.forEach((item, i) => item.setAttribute('aria-selected', i === hints.at));
+}
+
+// Enter, Find, or leaving the field: the marked suggestion, or else the best match
+async function search(k) {
+  const text = $('q' + k).value.trim(), ready = hints.k === k && hints.text === text ? hints : { places: [], at: -1 };
+  if (!text || text === asked[k]) return hideHints();                         // nothing new to look up
+  if (ready.places.length) return choosePlace(k, ready.places[Math.max(0, ready.at)]);
+  hideHints();
+  const typed = parsePoint(text);
+  if (typed) return choosePlace(k, typed);
+  asked[k] = text;
+  const mine = ++turn[k];
+  say(`Looking for “${text}”…`);
+  try {
+    let [place] = await findPlaces(text).catch(() => []);
+    if (!place) {
+      const [hit] = await getJson(SEARCH + encodeURIComponent(text));
+      place = hit && { lat: +hit.lat, lng: +hit.lon, label: hit.display_name };
+    }
+    if (mine !== turn[k]) return;
+    if (place) return choosePlace(k, place);
+    say(`Nothing found for “${text}”. Add a city or country, or tap the map.`, true);
+  } catch { say('Search did not answer. Try again, or tap the map.', true); }
+  asked[k] = '';
+}
+
+function parsePoint(text) {
+  const [, lat, lng] = (text || '').match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/) || [];
+  return lat && Math.abs(lat) <= 85 && Math.abs(lng) <= 180 ? { lat: +lat, lng: +lng } : null;
+}
+
+for (const k of ['a', 'b']) {
+  const field = $('q' + k);
+  $('f' + k).addEventListener('submit', e => { e.preventDefault(); search(k); });
+  field.addEventListener('change', () => search(k));                          // leaving the field is enough
+  field.addEventListener('focus', () => { arm(k); field.select(); });
+  field.addEventListener('blur', hideHints);
+  field.addEventListener('input', () => suggest(k));
+  field.addEventListener('keydown', e => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (e.key === 'Escape') hideHints();
+    if (!step || !hints.places.length) return;
+    e.preventDefault();
+    moveHint(step);
+  });
+  document.querySelector(`.pin[for=q${k}]`).addEventListener('click', e => {
+    e.preventDefault();
+    arm(k);
+    say(`Tap the map to set point ${k.toUpperCase()}.`);
+  });
+}
+
+async function useMyLocation() {
+  const mine = ++turn.a;
+  say('Finding your location…');
+  let problem;
+  try {
+    if (!isSecureContext) throw { code: 0 };
+    const { coords } = await new Promise((done, failed) =>
+      navigator.geolocation.getCurrentPosition(done, failed, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }));
+    if (mine !== turn.a) return;                  // another start was chosen meanwhile
+    setPoint('a', { lat: coords.latitude, lng: coords.longitude }, MINE);
+    if (pt.b) return update();
+    map.setView(pt.a, 16);
+    update();
+    say('Where to? Search for a place, or tap the map.' + (coords.accuracy > 150 ? ` Your location is only accurate to about ${distance(coords.accuracy)}.` : ''));
+  } catch ({ code }) {
+    if (mine !== turn.a) return;
+    if (pt.a && pt.b) await update();
+    say((code === 0 ? 'Your browser only shares your location with pages opened from a secure web address (https), not with a downloaded file.'
+      : code === 1 ? 'Location is blocked for this page. You can allow it in the browser’s site settings.'
+      : 'Your location could not be found just now.') + (pt.a ? '' : ' Search for a start, or tap the map.'), true);
+  }
+}
+
+function saveGpx() {
+  const point = p => `<trkpt lat="${p.lat.toFixed(6)}" lon="${p.lng.toFixed(6)}"><ele>${p.h.toFixed(1)}</ele></trkpt>`;
+  const gpx = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Elevation path" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Elevation path</name>' +
+    split(result.prof).map(part => `<trkseg>\n${part.map(point).join('\n')}\n</trkseg>`).join('') + '</trk></gpx>';
+  const link = make('a');
+  link.href = URL.createObjectURL(new Blob([gpx], { type: 'application/gpx+xml' }));
+  link.download = 'elevation-path.gpx';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+$('me').onclick = () => { arm(null); useMyLocation(); };
+$('sum').onclick = () => fold(false);
+$('done').onclick = () => pt.a && pt.b ? fold(true) : askForPoint();
+$('clear').onclick = () => { clearPoints(); update(); };
+$('gpx').onclick = saveGpx;
+$('swap').onclick = () => {
+  const { a, b } = pt, [nameA, nameB] = [asked.a, asked.b];
+  clearPoints();
+  if (b) setPoint('a', b, nameB);
+  if (a) setPoint('b', a, nameA);
+  update();
+};
+$('time').onchange = () => { ownTime = Boolean($('time').value); update(false); };
+$('sort').onchange = () => { listOptions(); if (phone.matches) pick(options[0], true); };
+for (const radio of document.querySelectorAll('[name=mode]')) radio.onchange = () => { mode = radio.value; update(); };
+
+// ---------- Start: the path saved in the address, otherwise from my location ----------
+const owner = location.hostname.match(/^(.+)\.github\.io$/);
+if (owner) {                                      // Transitous asks for open source with a way to reach the author
+  const link = make('a', 'Source code and contact');
+  link.href = `https://github.com/${owner[1]}/${location.pathname.split('/')[1] || location.hostname}`;
+  $('code').append(' ', link, '.');
+}
+
+const saved = new URLSearchParams(location.hash.slice(1)), savedMode = document.querySelector(`[name=mode][value="${CSS.escape(saved.get('m') || '')}"]`);
+if (savedMode) { savedMode.checked = true; mode = savedMode.value; }
+for (const k of ['a', 'b']) { const p = parsePoint(saved.get(k)); if (p) setPoint(k, p); }
+setNow();
+$('when').classList.toggle('off', mode !== 'transit');
+if (!pt.a || saved.get('me')) useMyLocation(); else update();
+</script>
+</body>
+</html>
