@@ -180,7 +180,7 @@ dd{margin:0;font-size:21px;font-weight:600;line-height:1.2}
   <p id="status" role="status">Tap the map to set point A.</p>
   <div id="split">
   <div id="opts" class="off">
-    <h2>Options <select id="sort" aria-label="Sort options"><option value="up">Least climbing first</option><option value="end">Earliest arrival first</option><option value="walk">Least walking first</option></select></h2>
+    <h2>Options <select id="sort" aria-label="Sort options"><option value="up">Low climb, few changes first</option><option value="end">Earliest arrival first</option><option value="walk">Least walking first</option></select></h2>
     <div id="list"></div>
   </div>
   <div id="result" class="off">
@@ -199,6 +199,7 @@ dd{margin:0;font-size:21px;font-weight:600;line-height:1.2}
 'use strict';
 
 // ---------- Settings ----------
+const SAME_CLIMB = 3;       // metres of climb that don't matter: then fewer changes and a shorter trip win
 const BUS_OPTIONS = 3;      // bus options to show, next to walking all the way
 const WALK_COST = 50;       // when choosing stops, this many extra metres of walking are worth 1 m less climbing
 const MAX_WAIT = 60;        // minutes: ignore extra buses you would leave for later than this
@@ -563,7 +564,7 @@ function makeOption(trips, extra, measured) {
   return o;
 }
 
-const ORDER = { up: (x, y) => Math.round(x.up) - Math.round(y.up), end: () => 0, walk: (x, y) => x.dist - y.dist };
+const ORDER = { up: (x, y) => x.level - y.level || x.rides.length - y.rides.length || x.secs - y.secs, end: () => 0, walk: (x, y) => x.dist - y.dist };
 const sortBy = (list, order) => list.sort((x, y) =>       // walking all the way always comes last
   !x.rides.length - !y.rides.length || ORDER[order](x, y) || x.end - y.end || x.up - y.up);
 
@@ -571,6 +572,12 @@ const sortBy = (list, order) => list.sort((x, y) =>       // walking all the way
 function chooseOptions(all) {
   const useful = all.filter(o => o.prof.length).filter((o, _, list) =>        // drop extra options that another one beats in every way
     !o.extra || !list.some(x => x !== o && x.up <= o.up + .5 && x.dist <= o.dist + 20 && x.secs <= o.secs && x.end <= o.end));
+  let level = -Infinity;                          // the least climb of a group of options that count as equal
+  for (const o of useful.filter(o => o.rides.length).sort((x, y) => x.up - y.up)) {
+    const up = Math.round(o.up);
+    if (up > level + SAME_CLIMB) level = up;
+    o.level = level;
+  }
   const buses = sortBy(useful.filter(o => o.rides.length), 'up'), keep = new Set(buses.slice(0, 1));
   if (buses.length) keep.add(minBy(buses, o => o.end));
   for (const sameLine of [false, true]) for (const o of buses) {
@@ -631,7 +638,7 @@ function summary() {
   if (phone.matches) return whole;
   const best = buses[0], quick = minBy(buses, o => o.end);
   const name = o => `${title(o)} to ${isolate(o.rides.at(-1).to.name)}, ${height(o.up)}. `;    // one line can appear with different stops
-  return `Least climbing by bus: ${name(best)}` + (quick === best ? 'It also arrives first. ' : `Earliest arrival: ${name(quick)}`) + whole;
+  return `Best by bus: ${name(best)}` + (quick === best ? 'It also arrives first. ' : `Earliest arrival: ${name(quick)}`) + whole;
 }
 
 function listOptions() {
