@@ -190,7 +190,7 @@ dd{margin:0;font-size:21px;font-weight:600;line-height:1.2}
     <div id="key"></div>
     <p id="src"></p>
   </div>
-  <p id="credits">Timetables: <a href="https://transitous.org/sources/">Transitous</a>. Elevation: Survey of Israel via <a href="https://omap.org.il/help#dem">omap.org.il</a>, <a href="https://mapterhorn.com/attribution">© Mapterhorn</a>, <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>. Routes: <a href="https://routing.openstreetmap.de/about.html">FOSSGIS</a>. Search: Transitous, Overpass, Nominatim. Data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.<span id="code"></span></p>
+  <p id="credits">Timetables: <a href="https://transitous.org/sources/">Transitous</a>. Elevation: Survey of Israel via <a href="https://omap.org.il/help#dem">omap.org.il</a>, <a href="https://mapterhorn.com/attribution">© Mapterhorn</a>, <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>. Routes: <a href="https://routing.openstreetmap.de/about.html">FOSSGIS</a>. Search: Transitous, Overpass, Nominatim, <a href="https://www.esri.com">Esri</a>. Data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.<span id="code"></span></p>
   </div>
 </section>
 
@@ -240,6 +240,8 @@ const ROUTER = 'https://routing.openstreetmap.de';      // allows one request pe
 const TRANSIT = 'https://api.transitous.org/api/v5';    // non-commercial, open source, about 720 requests a day
 const GEOCODE = 'https://api.transitous.org/api/v1/geocode';                 // suggestions while typing
 const ADDRESSES = 'https://overpass-api.de/api/interpreter?data=';           // house numbers along a street
+const ESRI = 'https://geocode-api.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&forStorage=false&maxLocations=1&outFields=Addr_type';
+const ESRI_KEY = '';        // optional: a free ArcGIS Location Platform key finds exact house numbers in most countries
 const SEARCH = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&bounded=1';    // only on Enter, as its rules ask
 
 // ---------- Helpers ----------
@@ -1060,6 +1062,13 @@ map.on('click', e => {
   update();
 });
 
+// The exact house from Esri's address service, which needs the key
+async function askEsri(p, address) {
+  const { candidates: [hit] = [] } = await getJson(`${ESRI}&token=${ESRI_KEY}&location=${p.lng},${p.lat}&SingleLine=${encodeURIComponent(address)}`);
+  const at = hit && { lat: hit.location.y, lng: hit.location.x }, type = hit?.attributes.Addr_type;
+  if (hit?.score >= 90 && /^(PointAddress|Subaddress|StreetAddress)$/.test(type) && metres(at, p) < 5000) return { at, known: type !== 'StreetAddress' };
+}
+
 // Where a house number that the search doesn't know should be, from its neighbours in the same street
 async function findNumber(p) {
   const near = `(around:2500,${p.lat},${p.lng})`, name = JSON.stringify(p.name), wanted = parseInt(p.number);
@@ -1087,14 +1096,15 @@ async function choosePlace(k, p) {
   hideHints();
   arm(null);
   if (p.number) {
-    const address = `${p.name} ${p.number}, ${p.city}`;
+    const address = `${p.first ? `${p.number} ${p.name}` : `${p.name} ${p.number}`}, ${p.city}`;
     clearPoint(k, address);
     const mine = turn[k];
     job++;
     clearResult();
     $('q' + k).blur();
     say(`Looking for number ${p.number}…`);
-    const { at, known, street } = await findNumber(p).catch(() => ({}));
+    const exact = ESRI_KEY && await askEsri(p, address).catch(e => console.warn('Esri search failed', e));
+    const { at, known, street, silent } = exact || await findNumber(p).catch(() => ({ silent: true }));
     if (mine !== turn[k]) return;
     if (!at) {                                    // the middle of the street could be a very different climb, so ask
       fold(true, true);                           // the form would cover the map
@@ -1102,7 +1112,7 @@ async function choosePlace(k, p) {
       view = street || L.latLngBounds([p, p]);
       moved = false;
       frame();
-      return say(`The free map doesn’t know where number ${p.number} is. Tap the building on the map.`, true);
+      return say((silent ? 'The house number search did not answer.' : `The free map doesn’t know where number ${p.number} is.`) + ' Tap the building on the map.', true);
     }
     p = { ...at, label: address + (known ? '' : ' (estimated)') };
   }
@@ -1112,9 +1122,10 @@ async function choosePlace(k, p) {
   update();
 }
 
-// Words of a name, the same for spellings such as קרית and קריית, and without words like "street"
+// Words of a name, the same for spellings such as קרית and קריית or Alcalá and Alcala, and without words like "street"
 const STREET = new Set(['רחוב', 'שדרות', 'שד', 'דרך', 'סמטת', 'sderot', 'derech', 'rehov', 'street', 'st', 'road', 'boulevard', 'avenue']);
-const words = text => text.toLowerCase().replace(/["'״׳`’]/g, '').replace(/יי/g, 'י').replace(/וו/g, 'ו').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const LETTERS = { ß: 'ss', ł: 'l', ø: 'o', đ: 'd', æ: 'ae', œ: 'oe', ı: 'i' };
+const words = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[ßłøđæœı]/g, c => LETTERS[c]).replace(/["'״׳`’]/g, '').replace(/יי/g, 'י').replace(/וו/g, 'ו').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const core = list => (list.some(w => !STREET.has(w)) ? list.filter(w => !STREET.has(w)) : list).join(' ');
 
 // How well a place fits the typed words: 0 the same name, 1 starts with it, 2 contains it, 3 only similar
@@ -1132,21 +1143,25 @@ async function findPlaces(text) {
       `&place=${center.lat.toFixed(2)},${center.lng.toFixed(2)}&language=${/[\u0590-\u05ff]/.test(text) ? 'he' : 'en'}`);
     return found.map(m => {
       const p = { type, name: m.name, lat: m.lat, lng: m.lon, city: m.areas?.find(a => a.default)?.name || '' };
-      const km = metres(center, p) / 1000, exact = fit(typed, p), level = exact < 3 || !number ? exact : fit(street, p) + .5;
-      const town = /^place_/.test(m.category) && level < 2 && km < 300;
-      return { ...p, km, level, score: level + (km < 8 ? 0 : town ? .4 : km < 20 ? 1 : 3) };
+      const km = metres(center, p) / 1000, whole = fit(typed, p), without = whole > 2 && number;    // only the street is known, not the number
+      const level = without ? fit(street, p) + (type === 'ADDRESS' ? .5 : 1.5) : words(p.name).includes(number) ? 0 : whole;
+      const town = /^place_/.test(m.category) && level < 2;
+      const far = km >= 300 && (town && !level ? 'town' : 'other');           // abroad: only a town's own name, or with the town typed
+      return { ...p, km, level, without, far, score: level + (km < 8 ? 0 : far ? (far === 'town' ? 2.5 : 5) : town ? .4 : km < 20 ? 1 : 3) };
     });
   };
   const name = number && street.length ? text.replace(number, '').trim() : text, kinds = ['ADDRESS', 'PLACE', 'STOP'];
   const all = (await Promise.all([...name === text ? [] : [ask('ADDRESS', text)], ...kinds.map(kind => ask(kind, name))])).flat();
-  const fits = all.filter(p => p.level < 3 && p.km < 300), numbered = new Set(fits.filter(p => !p.level).map(p => p.city));      // towns that have this very address
-  const ranked = fits.length ? fits.filter(p => p.level % 1 === 0 || !numbered.has(p.city)).sort((x, y) =>
+  const named = p => typed.some(w => words(p.city).some(c => c.startsWith(w)) && !words(p.name).some(n => n.startsWith(w)));
+  const fits = all.filter(p => p.level < 3 && (p.km < 300 || p.far && (p.far === 'town' || named(p))));
+  const numbered = new Set(fits.filter(p => !p.level).map(p => p.city));      // towns that have this very address
+  const ranked = fits.length ? fits.filter(p => !p.without || !numbered.has(p.city)).sort((x, y) =>
     x.score - y.score || x.level - y.level || kinds.indexOf(x.type) - kinds.indexOf(y.type) || x.km - y.km)
     : all.filter(p => p.km < 20);                 // nothing fits, perhaps a typo: similar names nearby
   const places = new Map();
   for (const p of ranked) {
-    const label = [p.name, p.city].filter(Boolean).join(', '), missing = p.level % 1 && p.type === 'ADDRESS' && number;
-    if (!places.has(label)) places.set(label, { ...p, label, number: missing, detail: (p.type === 'STOP' ? 'Stop, ' : '') + p.city + (missing ? ` (no. ${number}: estimate or tap)` : '') });
+    const label = [p.name, p.city].filter(Boolean).join(', '), missing = p.type === 'ADDRESS' && p.without;
+    if (!places.has(label)) places.set(label, { ...p, label, number: missing, first: typed[0] === number, detail: (p.type === 'STOP' ? 'Stop, ' : '') + p.city + (missing ? ` (no. ${number}: estimate or tap)` : '') });
   }
   return [...places.values()].slice(0, HINTS);
 }
@@ -1210,7 +1225,7 @@ async function search(k) {
   try {
     let failed;
     const [best] = await findPlaces(text).catch(e => { failed = e; return []; });
-    const place = best?.km < 20 ? best : await searchNearby(text).catch(e => { if (failed) throw e; }) || best;
+    const place = best?.km < 20 || best?.far ? best : await searchNearby(text).catch(e => { if (failed) throw e; }) || best;
     if (mine !== turn[k]) return;
     if (place) return choosePlace(k, place);
     say(`Nothing found for “${text}”. Try another spelling, or tap the map.`, true);
