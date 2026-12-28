@@ -298,7 +298,7 @@ function resample(line) {
   for (let i = 0, j = 1; i <= n; i++) {
     const d = total * i / n;
     while (j < line.length - 1 && at[j] < d) j++;
-    const p = line[j - 1], q = line[j], f = (d - at[j - 1]) / (at[j] - at[j - 1]) || 0;
+    const p = line[j - 1], q = line[j], f = Math.min(1, (d - at[j - 1]) / (at[j] - at[j - 1])) || 0;       // rounding can put d just past the end
     out.push({ d, lat: p.lat + f * (q.lat - p.lat), lng: p.lng + f * (q.lng - p.lng) });
   }
   return out;
