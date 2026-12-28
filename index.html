@@ -195,6 +195,7 @@ dd{margin:0;font-size:21px;font-weight:600;line-height:1.2}
 </section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="key.js"></script>
 <script>
 'use strict';
 
@@ -241,7 +242,7 @@ const TRANSIT = 'https://api.transitous.org/api/v5';    // non-commercial, open 
 const GEOCODE = 'https://api.transitous.org/api/v1/geocode';                 // suggestions while typing
 const ADDRESSES = 'https://overpass-api.de/api/interpreter?data=';           // house numbers along a street
 const ESRI = 'https://geocode-api.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&forStorage=false&maxLocations=1&outFields=Addr_type';
-const ESRI_KEY = 'AAPTakz0mBaluj7e4eqOyYa4IGA..Gxcp3IOmexCFN3r9w1hldPxs473I4CcahqhiuXh_Aac3qvwp-FOCKNERO5b_6esFUSm6mErH4josehfYTHIPuZOXLztkGZSJNi8P4iDjld23Gc5CNNvuU51qMqolZwrDWMBwR7GHCyaZOhktv67SkRPno_njxJRI4Cby9AdSQpDS26hGZFNFFiXz7XPFEEPwsc9rvPD67p9d8HLebXh--Lc2kDRY145cBx3rhA4ADmrZ0KbzTPvSe7-mAT1_KKZZYthm';        // optional: a free ArcGIS Location Platform key finds exact house numbers in most countries
+const ESRI_KEY = window.esriKey || '';            // optional, set in key.js: finds exact house numbers in most countries
 const SEARCH = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&bounded=1';    // only on Enter, as its rules ask
 
 // ---------- Helpers ----------
@@ -1062,6 +1063,8 @@ map.on('click', e => {
   update();
 });
 
+const withNumber = p => p.first ? `${p.number} ${p.name}` : `${p.name} ${p.number}`;
+
 // The exact house from Esri's address service, which needs the key
 async function askEsri(p, address) {
   const { candidates: [hit] = [] } = await getJson(`${ESRI}&token=${ESRI_KEY}&location=${p.lng},${p.lat}&SingleLine=${encodeURIComponent(address)}`);
@@ -1096,7 +1099,7 @@ async function choosePlace(k, p) {
   hideHints();
   arm(null);
   if (p.number) {
-    const address = `${p.first ? `${p.number} ${p.name}` : `${p.name} ${p.number}`}, ${p.city}`;
+    const address = `${withNumber(p)}, ${p.city}`;
     clearPoint(k, address);
     const mine = turn[k];
     job++;
@@ -1135,9 +1138,11 @@ function fit(typed, place) {
   return core(name) === core(inName) ? 0 : core(name).startsWith(core(inName)) ? 1 : 2;
 }
 
-// Places that match a text, best first: a good name nearby beats a perfect name far away
-async function findPlaces(text) {
-  const center = map.getCenter(), typed = words(text), number = typed.find(w => /^\d+\p{L}?$/u.test(w)), street = typed.filter(w => w !== number);
+// Places that match a text, best first: a good name nearby beats a perfect name far away.
+// Nearby means near the other point, or near the middle of the map if that shows another region.
+async function findPlaces(text, k) {
+  const other = pt[k === 'a' ? 'b' : 'a'], middle = map.getCenter(), center = other && metres(other, middle) < 50000 ? other : middle;
+  const typed = words(text), number = typed.find(w => /^\d+\p{L}?$/u.test(w)), street = typed.filter(w => w !== number);
   const ask = async (type, query) => {
     const found = await getJson(`${GEOCODE}?text=${encodeURIComponent(query)}&type=${type}&placeBias=5` +
       `&place=${center.lat.toFixed(2)},${center.lng.toFixed(2)}&language=${/[\u0590-\u05ff]/.test(text) ? 'he' : 'en'}`);
@@ -1161,7 +1166,8 @@ async function findPlaces(text) {
   const places = new Map();
   for (const p of ranked) {
     const label = [p.name, p.city].filter(Boolean).join(', '), missing = p.type === 'ADDRESS' && p.without;
-    if (!places.has(label)) places.set(label, { ...p, label, number: missing, first: typed[0] === number, detail: (p.type === 'STOP' ? 'Stop, ' : '') + p.city + (missing ? ` (no. ${number}: estimate or tap)` : '') });
+    const note = missing && !ESRI_KEY ? ` (no. ${number}: estimate or tap)` : '';
+    if (!places.has(label)) places.set(label, { ...p, label, number: missing, first: typed[0] === number, detail: (p.type === 'STOP' ? 'Stop, ' : '') + p.city + note });
   }
   return [...places.values()].slice(0, HINTS);
 }
@@ -1190,7 +1196,7 @@ function suggest(k) {
   clearTimeout(typing);
   if (text.length < 2 || parsePoint(text)) return hideHints();
   typing = setTimeout(async () => {
-    const places = await findPlaces(text).catch(() => []);
+    const places = await findPlaces(text, k).catch(() => []);
     if (mine !== turn[k] || document.activeElement !== $('q' + k)) return;
     hideHints();
     if (!places.length) return;
@@ -1198,7 +1204,7 @@ function suggest(k) {
     hintList.replaceChildren(...places.map(p => {
       const item = make('li');
       item.role = 'option';
-      item.append(make('bdi', p.name), make('small', p.detail));
+      item.append(make('bdi', p.number && ESRI_KEY ? withNumber(p) : p.name), make('small', p.detail));
       item.onclick = () => choosePlace(k, p);
       return item;
     }));
@@ -1224,7 +1230,7 @@ async function search(k) {
   say(`Looking for “${text}”…`);
   try {
     let failed;
-    const [best] = await findPlaces(text).catch(e => { failed = e; return []; });
+    const [best] = await findPlaces(text, k).catch(e => { failed = e; return []; });
     const place = best?.km < 20 || best?.far ? best : await searchNearby(text).catch(e => { if (failed) throw e; }) || best;
     if (mine !== turn[k]) return;
     if (place) return choosePlace(k, place);
