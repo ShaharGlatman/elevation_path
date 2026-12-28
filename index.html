@@ -190,7 +190,7 @@ dd{margin:0;font-size:21px;font-weight:600;line-height:1.2}
     <div id="key"></div>
     <p id="src"></p>
   </div>
-  <p id="credits">Timetables: <a href="https://transitous.org/sources/">Transitous</a>. Elevation: Survey of Israel via <a href="https://omap.org.il/help#dem">omap.org.il</a>, <a href="https://mapterhorn.com/attribution">© Mapterhorn</a>, <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>. Routes: <a href="https://routing.openstreetmap.de/about.html">FOSSGIS</a>. Search: Transitous, Nominatim. Data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.<span id="code"></span></p>
+  <p id="credits">Timetables: <a href="https://transitous.org/sources/">Transitous</a>. Elevation: Survey of Israel via <a href="https://omap.org.il/help#dem">omap.org.il</a>, <a href="https://mapterhorn.com/attribution">© Mapterhorn</a>, <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>. Routes: <a href="https://routing.openstreetmap.de/about.html">FOSSGIS</a>. Search: Transitous, Overpass, Nominatim. Data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.<span id="code"></span></p>
   </div>
 </section>
 
@@ -238,6 +238,7 @@ const BACKUP = {            // older data, about 30 m in many places
 const ROUTER = 'https://routing.openstreetmap.de';      // allows one request per second
 const TRANSIT = 'https://api.transitous.org/api/v5';    // non-commercial, open source, about 720 requests a day
 const GEOCODE = 'https://api.transitous.org/api/v1/geocode';                 // suggestions while typing
+const ADDRESSES = 'https://overpass-api.de/api/interpreter?data=';           // house numbers along a street
 const SEARCH = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&bounded=1';    // only on Enter, as its rules ask
 
 // ---------- Helpers ----------
@@ -705,7 +706,7 @@ const pt = { a: null, b: null }, marks = {};      // the two points and their ma
 const asked = { a: '', b: '' };                   // text last looked up in each field
 const turn = { a: 0, b: 0 };                      // changes with every new value, to ignore slow answers
 let mode = 'transit', job = 0, options = [], result = null;     // result: the path or option on show
-let armed = null;                                 // point that the next tap on the map sets
+let armed = null, armedLabel = '';                // point that the next tap on the map sets, and its address if known
 let view = null, moved = false;                   // what should be in view, and whether the map was dragged away
 let ownTime = false;                              // until a time is chosen, leave now
 
@@ -726,14 +727,16 @@ function setPoint(k, p, label) {
   marks[k].on('dragend', () => { setPoint(k, marks[k].getLatLng()); update(false); });
 }
 
+function clearPoint(k, text = '') {
+  turn[k]++;
+  pt[k] = null;
+  marks[k]?.remove();
+  delete marks[k];
+  $('q' + k).value = asked[k] = text;
+}
+
 function clearPoints() {
-  for (const k of ['a', 'b']) {
-    turn[k]++;
-    pt[k] = null;
-    marks[k]?.remove();
-    delete marks[k];
-    $('q' + k).value = asked[k] = '';
-  }
+  for (const k of ['a', 'b']) clearPoint(k);
 }
 
 function setNow() {
@@ -884,14 +887,20 @@ function drawChart() {
   const text = (x, y, anchor, t, cls = '') => `<text class="${cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}">${make('i', t).innerHTML}</text>`;
   const rule = (x1, x2, y1, y2, color, width = 1) => `<line x1="${x1}" x2="${x2}" y1="${y1}" y2="${y2}" stroke="${color}" stroke-width="${width}"/>`;
 
+  const width = label => 20 + label.length * 7, fits = (x, label) => x + width(label) < W;
+  const labels = [];                              // buses with little or no walking in between share one label
+  for (const { d, name } of cuts) {
+    const x = X(d), last = labels.at(-1);
+    if (last && x - last.x < width(last.label) + (fits(x, name) ? 0 : width(name))) last.label += ` + \u2066${name.replace(/^Bus /, '')}\u2069`;
+    else labels.push({ x, label: name });
+  }
+
   $('chart').innerHTML = [
     ...ticks(bottom, top, 4).map(v => rule(EDGE.left, W - EDGE.right, Y(v), Y(v), GRID) + text(EDGE.left - 8, Y(v) + 4, 'end', height(v))),
     ...stretches(prof).map(({ color, points }) => `<path fill="${color}" d="M${X(points[0].d).toFixed(1)} ${base}L${points.map(xy).join('L')}L${X(points.at(-1).d).toFixed(1)} ${base}Z"/>`),
     `<path fill="none" stroke="${INK}" stroke-width="2" stroke-linejoin="round" d="${split(prof).map(part => 'M' + part.map(xy).join('L')).join('')}"/>`,
-    ...cuts.map(c => {                            // a bus ride is squeezed into a line
-      const x = X(c.d), fits = x < W - 90;
-      return rule(x, x, EDGE.top, base, ACCENT, 3) + text(x + (fits ? 7 : -7), EDGE.top + 11, fits ? 'start' : 'end', c.name, 'ride');
-    }),
+    ...cuts.map(c => rule(X(c.d), X(c.d), EDGE.top, base, ACCENT, 3)),        // a bus ride is squeezed into a line
+    ...labels.map(({ x, label }) => fits(x, label) ? text(x + 7, EDGE.top + 11, 'start', label, 'ride') : text(x - 7, EDGE.top + 11, 'end', label, 'ride')),
     ...ticks(0, dist, clamp(W / 110, 2, 8)).filter(d => X(d) <= W - 26)
       .map(d => text(X(d), H - 6, 'middle', dist >= 1000 ? +(d / 1000).toFixed(2) + ' km' : Math.round(d) + ' m')),
     `<g id="cursor" class="off">${rule(0, 0, EDGE.top, base, INK)}<circle r="5" fill="${ACCENT}" stroke="#fff" stroke-width="2"/>${text(0, 15, 'middle', '', 'tip')}</g>`
@@ -934,12 +943,12 @@ $('chart').addEventListener('keydown', e => {
 $('key').innerHTML = 'Slope, up or down: ' + SLOPES.map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('');
 
 // ---------- Phone: folding search bar and swipeable cards ----------
-function fold(on) {
-  const mini = Boolean(on && phone.matches && pt.a && pt.b);
+function fold(on, ready = pt.a && pt.b) {
+  const mini = Boolean(on && phone.matches && ready);
   $('card').classList.toggle('mini', mini);
   if (!mini) return;
   arm(null);
-  const name = k => isolate(/^-?\d+\.\d+, /.test(asked[k]) ? 'Point on map' : asked[k].split(',')[0]);
+  const name = k => isolate(/^-?\d+\.\d+, /.test(asked[k]) ? 'Point on map' : asked[k].split(',')[0] || '?');
   $('sum').querySelector('b').textContent = `${name('a')} → ${name('b')}`;
   $('sum').querySelector('small').textContent =
     { transit: 'Bus, leaving after ' + clock($('time').value || Date.now()), foot: 'Walk', bike: 'Bike', car: 'Drive', line: 'Straight line' }[mode];
@@ -1030,22 +1039,66 @@ for (const layout of [phone, sheet]) layout.addEventListener('change', () => { f
 addEventListener('resize', () => setSheet(level));
 
 // ---------- Controls ----------
-function arm(k) {
+function arm(k, label = '') {
   armed = k;
+  armedLabel = label;
   for (const x of ['a', 'b']) document.querySelector(`.pin[for=q${x}]`).classList.toggle('on', x === k);
 }
 
 map.on('click', e => {
-  const k = armed || (pt.a ? 'b' : 'a');          // with both set, a tap moves the destination
+  const k = armed || (pt.a ? 'b' : 'a'), label = armedLabel;                  // with both set, a tap moves the destination
   arm(null);
   document.activeElement.blur();
-  setPoint(k, e.latlng);
+  setPoint(k, e.latlng, label);
   update();
 });
 
-function choosePlace(k, p) {
+// Where a house number that the search doesn't know should be, from its neighbours in the same street
+async function findNumber(p) {
+  const near = `(around:2500,${p.lat},${p.lng})`, name = JSON.stringify(p.name), wanted = parseInt(p.number);
+  const { elements } = await getJson(ADDRESSES + encodeURIComponent(`[out:json][timeout:10];` +
+    `(nwr["addr:housenumber"]["addr:street"=${name}]${near};way["highway"]["name"=${name}]${near};);out tags bb;`));
+  const street = L.latLngBounds([[p.lat, p.lng]]), houses = new Map();
+  for (const { tags, bounds: b, lat, lon } of elements) {
+    if (tags.highway) { street.extend([[b.minlat, b.minlon], [b.maxlat, b.maxlon]]); continue; }
+    const at = b ? { lat: (b.minlat + b.maxlat) / 2, lng: (b.minlon + b.maxlon) / 2 } : { lat, lng: lon };
+    const city = tags['addr:city'], hebrew = /[א-ת]/;
+    if (!city || city === p.city || hebrew.test(city) !== hebrew.test(p.city)) houses.set(parseInt(tags['addr:housenumber']), at);
+  }
+  const between = numbers => {                    // on the line between the nearest lower and higher number
+    const low = Math.max(...numbers.filter(n => n < wanted)), high = Math.min(...numbers.filter(n => n > wanted));
+    const a = houses.get(low), b = houses.get(high), part = (wanted - low) / (high - low);
+    return a && b && high - low <= 12 && metres(a, b) < 250 && { lat: a.lat + (b.lat - a.lat) * part, lng: a.lng + (b.lng - a.lng) * part };
+  };
+  const all = [...houses.keys()].filter(n => n > 0), closest = all.length && minBy(all, n => Math.abs(n - wanted));
+  const at = houses.get(wanted) || between(all.filter(n => (n - wanted) % 2 === 0)) || between(all) ||      // the same side of the street first
+    Math.abs(closest - wanted) <= 4 && houses.get(closest);
+  return { at, known: houses.has(wanted), street };
+}
+
+async function choosePlace(k, p) {
   hideHints();
   arm(null);
+  if (p.number) {
+    const address = `${p.name} ${p.number}, ${p.city}`;
+    clearPoint(k, address);
+    const mine = turn[k];
+    job++;
+    clearResult();
+    $('q' + k).blur();
+    say(`Looking for number ${p.number}…`);
+    const { at, known, street } = await findNumber(p).catch(() => ({}));
+    if (mine !== turn[k]) return;
+    if (!at) {                                    // the middle of the street could be a very different climb, so ask
+      fold(true, true);                           // the form would cover the map
+      arm(k, address);
+      view = street || L.latLngBounds([p, p]);
+      moved = false;
+      frame();
+      return say(`The free map doesn’t know where number ${p.number} is. Tap the building on the map.`, true);
+    }
+    p = { ...at, label: address + (known ? '' : ' (estimated)') };
+  }
   setPoint(k, p, p.label);
   $('q' + k).blur();                              // also puts the phone's keyboard away
   if (!pt.a || !pt.b) map.setView(pt[k], 15);
@@ -1085,8 +1138,8 @@ async function findPlaces(text) {
     : all.filter(p => p.km < 20);                 // nothing fits, perhaps a typo: similar names nearby
   const places = new Map();
   for (const p of ranked) {
-    const label = [p.name, p.city].filter(Boolean).join(', '), missing = p.level % 1 && p.type === 'ADDRESS';
-    if (!places.has(label)) places.set(label, { ...p, label, detail: (p.type === 'STOP' ? 'Stop, ' : '') + p.city + (missing ? ` (no. ${number} is not on the map)` : '') });
+    const label = [p.name, p.city].filter(Boolean).join(', '), missing = p.level % 1 && p.type === 'ADDRESS' && number;
+    if (!places.has(label)) places.set(label, { ...p, label, number: missing, detail: (p.type === 'STOP' ? 'Stop, ' : '') + p.city + (missing ? ` (no. ${number}: estimate or tap)` : '') });
   }
   return [...places.values()].slice(0, HINTS);
 }
