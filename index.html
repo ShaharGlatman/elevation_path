@@ -199,6 +199,7 @@ dd{margin:0;font-size:21px;font-weight:600;line-height:1.2}
 
 // ---------- Settings ----------
 const SAME_CLIMB = 3;       // metres of climb that don't matter: then fewer changes and a shorter trip win
+const SOONER = 10;          // minutes: arriving earlier by less than this is not worth more climbing
 const BUS_OPTIONS = 3;      // bus options to show, next to walking all the way
 const WALK_COST = 50;       // when choosing stops, this many extra metres of walking are worth 1 m less climbing
 const MAX_WAIT = 60;        // minutes: ignore extra buses you would leave for later than this
@@ -483,15 +484,41 @@ async function walksVia(point, stops, toStop) {
 }
 
 // Every direct line with every pair of its stops near A and B, to also find rides that go a stop further to avoid a climb
+// The timetable gives only one stop per bus and minute, so a bus can seem to skip a stop. One full trip of
+// each line shows which stops share a minute, to put the missing ones back.
+const routes = new Map();                         // stops of each line, kept for the next searches
+const lineKey = x => x.routeShortName + '|' + x.headsign;
+function addSkippedStops(events, when, center) {
+  const seen = new Set(events.map(x => x.tripId + x.place.stopId));
+  for (const x of [...events]) {
+    const all = routes.get(lineKey(x)) || [], [here, again] = all.filter(p => p.stopId === x.place.stopId);
+    if (!here || again) continue;                 // passing twice: can't tell which time this is
+    for (const p of all) {
+      if (p[when] !== here[when] || seen.has(x.tripId + p.stopId) || metres(center, { lat: p.lat, lng: p.lon }) > STOP_RADIUS) continue;
+      seen.add(x.tripId + p.stopId);
+      events.push({ ...x, place: { ...p, arrival: x.place.arrival, departure: x.place.departure } });
+    }
+  }
+}
+
 async function directLines(time) {
   const events = async (p, extra) => (await getJson(`${TRANSIT}/stoptimes?center=${latLng(p)}&radius=${STOP_RADIUS}` +
     `&exactRadius=true&n=2500&time=${encodeURIComponent(time)}&direction=LATER${extra}`)).stopTimes.filter(x => !x.cancelled && !x.tripCancelled);
   const [departures, arrivals] = await Promise.all([events(pt.a, ''), events(pt.b, '&arriveBy=true')]);
 
+  const arriving = new Set(arrivals.map(x => x.tripId)), samples = new Map();
+  for (const x of departures) if (arriving.has(x.tripId) && !routes.has(lineKey(x))) samples.set(lineKey(x), x.tripId);
+  await Promise.all([...samples].map(async ([key, tripId]) => {
+    const { legs: [leg] } = await getJson(`${TRANSIT}/trip?tripId=${encodeURIComponent(tripId)}`);
+    routes.set(key, [leg.from, ...leg.intermediateStops || [], leg.to]);
+  })).catch(e => console.warn('Some stops may be missing', e));
+  addSkippedStops(departures, 'departure', pt.a);
+  addSkippedStops(arrivals, 'arrival', pt.b);
+
   const arrivalsOf = new Map(), lines = new Map();
   for (const x of arrivals) if (x.place.dropoffType !== 'NOT_ALLOWED') arrivalsOf.set(x.tripId, [...arrivalsOf.get(x.tripId) || [], stop(x.place)]);
   for (const x of departures) {
-    const from = stop(x.place), leaves = Date.parse(from.departure), key = x.routeShortName + '|' + x.headsign;
+    const from = stop(x.place), leaves = Date.parse(from.departure), key = lineKey(x);
     if (from.pickupType === 'NOT_ALLOWED' || leaves < Date.parse(time) + metres(pt.a, from) * 900) continue;   // can't be reached in time
     for (const to of arrivalsOf.get(x.tripId) || []) {
       if (Date.parse(to.arrival) <= leaves) continue;
@@ -571,16 +598,22 @@ const sortBy = (list, order) => list.sort((x, y) =>       // walking all the way
 
 // The least climbing, the earliest arrival, and then the next least climbing ones, on other lines if possible
 function chooseOptions(all) {
-  const useful = all.filter(o => o.prof.length).filter((o, _, list) =>        // drop extra options that another one beats in every way
-    !o.extra || !list.some(x => x !== o && x.up <= o.up + .5 && x.dist <= o.dist + 20 && x.secs <= o.secs && x.end <= o.end));
+  const useful = all.filter(o => o.prof.length).filter((o, _, list) =>        // drop extra options that another one clearly beats
+    !o.extra || !list.some(x => x.up <= o.up - SAME_CLIMB && x.dist <= o.dist + 20 && x.secs <= o.secs && x.end <= o.end));
+  const rides = useful.filter(o => o.rides.length);
   let level = -Infinity;                          // the least climb of a group of options that count as equal
-  for (const o of useful.filter(o => o.rides.length).sort((x, y) => x.up - y.up)) {
+  for (const o of rides.sort((x, y) => x.up - y.up)) {
     const up = Math.round(o.up);
     if (up > level + SAME_CLIMB) level = up;
     o.level = level;
   }
-  const buses = sortBy(useful.filter(o => o.rides.length), 'up'), keep = new Set(buses.slice(0, 1));
-  if (buses.length) keep.add(minBy(buses, o => o.end));
+  const buses = [];                               // every line with its best stops only, unless other stops arrive much sooner
+  for (const o of sortBy(rides, 'up')) {
+    if (!buses.some(x => title(x) === title(o) && x.end <= o.end + SOONER * 60000)) buses.push(o);
+  }
+  const keep = new Set(buses.slice(0, 1));
+  const earliest = Math.min(...buses.map(o => o.end));
+  if (buses.length) keep.add(buses.find(o => o.end <= earliest + SOONER * 60000));
   for (const sameLine of [false, true]) for (const o of buses) {
     if (keep.size < BUS_OPTIONS && (sameLine || ![...keep].some(k => title(k) === title(o)))) keep.add(o);
   }
@@ -639,7 +672,7 @@ function summary() {
   if (phone.matches) return whole;
   const best = buses[0], quick = minBy(buses, o => o.end);
   const name = o => `${title(o)} to ${isolate(o.rides.at(-1).to.name)}, ${height(o.up)}. `;    // one line can appear with different stops
-  return `Best by bus: ${name(best)}` + (quick === best ? 'It also arrives first. ' : `Earliest arrival: ${name(quick)}`) + whole;
+  return `Best by bus: ${name(best)}` + (quick === best ? 'It is also the earliest of these. ' : `Earliest of these: ${name(quick)}`) + whole;
 }
 
 function listOptions() {
