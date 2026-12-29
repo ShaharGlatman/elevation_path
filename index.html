@@ -40,7 +40,7 @@ form{position:relative;display:flex;gap:6px;margin-bottom:8px;align-items:center
 #hints li:hover,#hints [aria-selected=true]{background:#e6f0fb}
 #hints bdi,#hints small{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hints small{font-size:13px;color:var(--soft)}
-fieldset{border:0;margin:0 0 8px;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+fieldset{border:0;margin:0 0 8px;padding:0;display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
 fieldset label{position:relative;text-align:center;font-size:14px}
 fieldset input{position:absolute;opacity:0;margin:0;padding:0;min-height:0;inset:0;width:100%;height:100%;cursor:pointer}
 fieldset span{display:block;padding:8px 2px;border-radius:7px;background:#e9eff1}
@@ -167,9 +167,6 @@ dd{margin:0;font-size:21px;font-weight:600;line-height:1.2}
     <fieldset aria-label="Path type">
       <label><input type="radio" name="mode" value="transit" checked><span>Bus</span></label>
       <label><input type="radio" name="mode" value="foot"><span>Walk</span></label>
-      <label><input type="radio" name="mode" value="bike"><span>Bike</span></label>
-      <label><input type="radio" name="mode" value="car"><span>Drive</span></label>
-      <label><input type="radio" name="mode" value="line"><span>Straight</span></label>
     </fieldset>
     <div id="when"><label for="time">Leave after</label><input id="time" type="datetime-local"></div>
     <div class="acts"><button id="swap">Swap</button><button id="clear">Clear</button><button id="gpx" disabled><span class="wide">Save </span>GPX</button><button id="done">Done</button></div>
@@ -791,7 +788,7 @@ async function showPath(id, fit) {
   const { line, gap } = await findPath();
   if (id !== job) return;
   const pts = resample(line);
-  if (pts.at(-1).d < 5) throw new Error('Both points lead to the same spot on the nearest road. Move them apart, or choose Straight.');
+  if (pts.at(-1).d < 5) throw new Error('Both points lead to the same spot on the nearest road. Move them apart.');
   const { h, treat, note } = await heights(pts);
   if (id !== job) return;
   result = analyse(pts, h, treat);
@@ -803,16 +800,15 @@ async function showPath(id, fit) {
 }
 
 async function findPath() {
-  if (mode === 'line') return { line: [pt.a, pt.b], gap: 0 };
   try {
-    const data = await getJson(`${ROUTER}/routed-${mode}/route/v1/driving/${lngLat(pt.a)};${lngLat(pt.b)}?overview=full&geometries=geojson`);
+    const data = await getJson(`${ROUTER}/routed-foot/route/v1/driving/${lngLat(pt.a)};${lngLat(pt.b)}?overview=full&geometries=geojson`);
     return {
       line: data.routes[0].geometry.coordinates.map(([lng, lat]) => ({ lat, lng })),
       gap: Math.max(...data.waypoints.map(w => w.distance))
     };
   } catch (e) {
-    throw new Error(['NoRoute', 'NoSegment'].includes(e.code) ? 'No route found between these points. Move one, or choose Straight.'
-      : 'The routing service did not answer. Wait a moment and try again, or choose Straight.');
+    throw new Error(['NoRoute', 'NoSegment'].includes(e.code) ? 'No walking route found between these points. Move one of them.'
+      : 'The routing service did not answer. Wait a moment and try again.');
   }
 }
 
@@ -961,7 +957,7 @@ function fold(on, ready = pt.a && pt.b) {
   const name = k => isolate(/^-?\d+\.\d+, /.test(asked[k]) ? 'Point on map' : asked[k].split(',')[0] || '?');
   $('sum').querySelector('b').textContent = `${name('a')} → ${name('b')}`;
   $('sum').querySelector('small').textContent =
-    { transit: 'Bus, leaving after ' + clock($('time').value || Date.now()), foot: 'Walk', bike: 'Bike', car: 'Drive', line: 'Straight line' }[mode];
+    mode === 'transit' ? 'Bus, leaving after ' + clock($('time').value || Date.now()) : 'Walk';
 }
 
 function centre(card) {
